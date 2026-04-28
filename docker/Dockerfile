@@ -33,7 +33,9 @@ RUN pip install \
         numpy \
         scipy \
         h5py \
-        ipython
+        ipython \
+        pytest \
+        pytest-cov
 
 WORKDIR /workspace
 EXPOSE 8501
