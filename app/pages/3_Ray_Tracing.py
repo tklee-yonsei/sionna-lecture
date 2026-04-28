@@ -13,6 +13,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.rt.coverage import compute_coverage
+from src.rt.geometry import extract_scene_geometry
 from src.rt.scenes import AVAILABLE_SCENES, trace_paths
 
 
@@ -41,6 +42,17 @@ def _coverage(scene_name, tx, max_depth, freq_hz, cell_size):
         frequency_hz=float(freq_hz),
         cell_size_m=tuple(cell_size),
     )
+
+
+@st.cache_data(show_spinner="Loading scene mesh…")
+def _scene_mesh(scene_name):
+    """Return ``(building_meshes, floor_meshes)`` as plain dicts of numpy arrays."""
+    out_b: list[dict] = []
+    out_f: list[dict] = []
+    for m in extract_scene_geometry(scene_name):
+        bucket = out_f if m.kind == "floor" else out_b
+        bucket.append({"name": m.name, "v": m.vertices, "f": m.faces})
+    return out_b, out_f
 
 
 # --- sidebar ---------------------------------------------------------------
@@ -107,6 +119,26 @@ with tab_paths:
         palette = ["#ff6b6b", "#0072B2", "#009E73", "#D55E00", "#CC79A7"]
 
         fig = go.Figure()
+
+        # Scene mesh underlay: floor first (lighter), then buildings.
+        buildings, floors = _scene_mesh(scene_name)
+        for m in floors:
+            v, f = m["v"], m["f"]
+            fig.add_trace(go.Mesh3d(
+                x=v[:, 0], y=v[:, 1], z=v[:, 2],
+                i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                color="#cccccc", opacity=0.25, flatshading=True,
+                name=m["name"], showlegend=False, hoverinfo="skip",
+            ))
+        for m in buildings:
+            v, f = m["v"], m["f"]
+            fig.add_trace(go.Mesh3d(
+                x=v[:, 0], y=v[:, 1], z=v[:, 2],
+                i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                color="#9aa6b8", opacity=0.30, flatshading=True,
+                name=m["name"], showlegend=False, hoverinfo="skip",
+            ))
+
         for b in range(max_b + 1):
             mask = bounces == b
             if not mask.any():
