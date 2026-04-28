@@ -39,7 +39,7 @@ def test_trace_trajectory_returns_one_frame_per_position(has_cuda):
         pytest.skip("Sionna RT requires CUDA")
     traj = trace_trajectory(
         CANYON, tx_start=(-25.0, 0.1, 25.0), tx_end=(25.0, 0.1, 25.0),
-        rx_position=(0.0, 0.1, 1.5), num_frames=4, max_depth=2,
+        rx_positions=[(0.0, 0.1, 1.5)], num_frames=4, max_depth=2,
     )
     assert isinstance(traj, TrajectoryTrace)
     assert traj.num_frames == 4
@@ -54,22 +54,58 @@ def test_each_frame_records_its_own_tx_position(has_cuda):
         pytest.skip("Sionna RT requires CUDA")
     traj = trace_trajectory(
         CANYON, tx_start=(-30.0, 0.1, 25.0), tx_end=(30.0, 0.1, 25.0),
-        rx_position=(0.0, 0.1, 1.5), num_frames=3, max_depth=2,
+        rx_positions=[(0.0, 0.1, 1.5)], num_frames=3, max_depth=2,
     )
-    np.testing.assert_allclose(traj.frames[0].tx_position, (-30.0, 0.1, 25.0))
-    np.testing.assert_allclose(traj.frames[-1].tx_position, (30.0, 0.1, 25.0))
+    assert traj.frames[0].tx_positions[0] == pytest.approx((-30.0, 0.1, 25.0))
+    assert traj.frames[-1].tx_positions[0] == pytest.approx((30.0, 0.1, 25.0))
 
 
 @pytest.mark.gpu
 def test_trajectory_path_count_varies_with_position(has_cuda):
     """Tx near a wall sees fewer paths than Tx in clear LOS — at least one
-    frame should differ in path count from another (sanity that we are
-    actually re-running the solver per frame, not memoizing)."""
+    frame should differ in path count from another (sanity that the solver
+    is actually re-run per frame, not memoized)."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     traj = trace_trajectory(
         CANYON, tx_start=(-40.0, 0.1, 25.0), tx_end=(40.0, 0.1, 25.0),
-        rx_position=(0.0, 0.1, 1.5), num_frames=5, max_depth=3,
+        rx_positions=[(0.0, 0.1, 1.5)], num_frames=5, max_depth=3,
     )
     counts = {f.num_paths for f in traj.frames}
     assert len(counts) > 1, f"all frames had identical path counts: {counts}"
+
+
+@pytest.mark.gpu
+def test_trajectory_with_static_tx_keeps_them_in_every_frame(has_cuda):
+    """When the user supplies extra stationary Tx, every frame contains
+    them at the same positions; only the moving Tx changes."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    static = [(40.0, 0.1, 25.0)]
+    traj = trace_trajectory(
+        CANYON, tx_start=(-30.0, 0.1, 25.0), tx_end=(30.0, 0.1, 25.0),
+        rx_positions=[(0.0, 0.1, 1.5)],
+        other_tx_positions=static,
+        num_frames=3, max_depth=2,
+    )
+    # Each frame has 2 Tx total: the moving one (index 0) and the static one (index 1)
+    for f in traj.frames:
+        assert f.num_tx == 2
+        assert f.tx_positions[1] == pytest.approx(static[0])
+    # Moving Tx still progresses
+    moving_xs = [f.tx_positions[0][0] for f in traj.frames]
+    assert moving_xs[0] < moving_xs[-1]
+
+
+@pytest.mark.gpu
+def test_trajectory_with_two_rx_runs_solver_per_frame(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    traj = trace_trajectory(
+        CANYON, tx_start=(-20.0, 0.1, 25.0), tx_end=(20.0, 0.1, 25.0),
+        rx_positions=[(0.0, 0.1, 1.5), (-10.0, 30.0, 1.5)],
+        num_frames=3, max_depth=2,
+    )
+    # Each frame should contain 2 links (1 Tx × 2 Rx)
+    for f in traj.frames:
+        assert f.num_links == 2
