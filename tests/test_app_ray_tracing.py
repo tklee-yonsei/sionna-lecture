@@ -175,7 +175,31 @@ def test_animation_camera_preset_default_is_isometric(has_cuda):
     radio = at.radio(key="rt_anim_cam_preset")
     assert "Top-down" in radio.options
     assert "Isometric" in radio.options
+    assert "Custom" in radio.options
     assert radio.value == "Isometric"
+
+
+@pytest.mark.gpu
+def test_animation_custom_camera_exposes_eye_inputs(has_cuda):
+    """Switching preset to 'Custom' reveals three numeric eye-coordinate
+    inputs and the page still renders without exception."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    at.radio(key="rt_anim_cam_preset").set_value("Custom").run(timeout=60)
+    assert not at.exception, at.exception
+
+    keys = {w.key for w in at.number_input}
+    assert "rt_anim_cam_eye_x" in keys
+    assert "rt_anim_cam_eye_y" in keys
+    assert "rt_anim_cam_eye_z" in keys
+
+    at.number_input(key="rt_anim_cam_eye_z").set_value(2.5).run(timeout=60)
+    assert not at.exception, at.exception
+    assert at.session_state["rt_anim_cam_eye_z"] == pytest.approx(2.5)
 
 
 @pytest.mark.gpu

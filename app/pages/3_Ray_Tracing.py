@@ -572,7 +572,18 @@ _CAM_PRESETS: dict[str, dict] = {
 }
 
 
-def _build_animation_figure(traj, moving_tx_index, scene_name, cam_preset="Isometric"):
+def _resolve_camera(preset: str, custom_eye: tuple[float, float, float]) -> dict:
+    if preset == "Custom":
+        return dict(
+            eye=dict(x=float(custom_eye[0]), y=float(custom_eye[1]), z=float(custom_eye[2])),
+            up=dict(x=0, y=0, z=1),
+        )
+    return _CAM_PRESETS.get(preset, _CAM_PRESETS["Isometric"])
+
+
+def _build_animation_figure(traj, moving_tx_index, scene_name,
+                            cam_preset="Isometric",
+                            custom_eye=(1.5, 1.5, 1.0)):
     rxs = traj.rx_positions
     static_tx = traj.static_tx_positions
     moving_names = {ot.name for ot in traj.moving_objects}
@@ -683,13 +694,18 @@ def _build_animation_figure(traj, moving_tx_index, scene_name, cam_preset="Isome
     # Frame timing: ~60 fps for smooth playback during the lecture.
     frame_ms = 17
 
-    cam_cfg = _CAM_PRESETS.get(cam_preset, _CAM_PRESETS["Isometric"])
+    cam_cfg = _resolve_camera(cam_preset, custom_eye)
+    # uirevision encodes both the preset and (for Custom) the eye coords so
+    # plotly snaps to the new view when the user changes any of these knobs
+    # but preserves small interactive nudges within the same value.
+    cam_signature = (
+        cam_preset
+        if cam_preset != "Custom"
+        else f"Custom_{custom_eye[0]:.3f}_{custom_eye[1]:.3f}_{custom_eye[2]:.3f}"
+    )
     fig.update_layout(
         height=560, margin=dict(l=0, r=0, t=10, b=80),
-        # uirevision flips with the camera preset so plotly *resets* the
-        # camera to the new preset when the user picks a different angle,
-        # but otherwise preserves whatever the user does interactively.
-        uirevision=f"rt_anim__{cam_preset}",
+        uirevision=f"rt_anim__{cam_signature}",
         scene=dict(
             xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)",
             aspectmode="manual",
@@ -699,7 +715,7 @@ def _build_animation_figure(traj, moving_tx_index, scene_name, cam_preset="Isome
                 center=dict(x=0, y=0, z=0),
                 up=cam_cfg["up"],
             ),
-            uirevision=f"rt_anim_3d__{cam_preset}",
+            uirevision=f"rt_anim_3d__{cam_signature}",
         ),
         updatemenus=[{
             "type": "buttons", "showactive": False,
@@ -774,10 +790,30 @@ with tab_anim:
 
     cam_preset = st.radio(
         "Camera preset",
-        options=["Top-down", "Side", "Isometric"],
+        options=["Top-down", "Side", "Isometric", "Custom"],
         index=2, horizontal=True, key="rt_anim_cam_preset",
-        help="plotly 의 frame 전환 시 시점이 reset 되는 한계 때문에 preset 으로 고정합니다.",
+        help="plotly 의 frame 전환 시 시점이 reset 되는 한계 때문에 preset 으로 고정합니다. "
+             "Custom 을 고르면 eye 좌표를 직접 입력해 정밀 조정할 수 있어요.",
     )
+    if cam_preset == "Custom":
+        ccols = st.columns(3)
+        with ccols[0]:
+            st.number_input(
+                "eye_x", value=1.5, step=0.1, format="%.2f",
+                key="rt_anim_cam_eye_x",
+                help="카메라 위치의 X 좌표 (장면 중심 기준 단위 거리)",
+            )
+        with ccols[1]:
+            st.number_input(
+                "eye_y", value=1.5, step=0.1, format="%.2f",
+                key="rt_anim_cam_eye_y",
+            )
+        with ccols[2]:
+            st.number_input(
+                "eye_z", value=1.0, step=0.1, format="%.2f",
+                key="rt_anim_cam_eye_z",
+                help="값을 키우면 멀어지고 (zoom out), 줄이면 가까워집니다.",
+            )
     with st.expander("Traffic demo · 개별 차량 시뮬레이션 (선택)", expanded=False):
         st.caption(
             "low_poly_car 인스턴스를 N대 spawn 해서 다차선·다속도로 이동시킵니다. "
@@ -923,12 +959,18 @@ with tab_anim:
     elif saved_scene != scene_name:
         st.warning("현재 scene 이 저장된 trajectory 의 scene 과 달라요. 다시 ▶ Run trajectory 를 눌러주세요.")
     else:
+        custom_eye = (
+            float(st.session_state.get("rt_anim_cam_eye_x", 1.5)),
+            float(st.session_state.get("rt_anim_cam_eye_y", 1.5)),
+            float(st.session_state.get("rt_anim_cam_eye_z", 1.0)),
+        )
         st.plotly_chart(
             _build_animation_figure(
                 saved,
                 st.session_state.get("rt_anim_moving_idx", 0),
                 scene_name,
                 cam_preset=st.session_state.get("rt_anim_cam_preset", "Isometric"),
+                custom_eye=custom_eye,
             ),
             width="stretch", key="rt_anim_chart",
         )
