@@ -101,6 +101,32 @@ def test_animation_run_button_produces_a_trajectory(has_cuda):
     assert "rt_anim_result" in at.session_state
     traj = at.session_state["rt_anim_result"]
     assert traj.num_frames == 3
+    assert len(traj.moving_objects) == 0  # no scene objects animated by default
+
+
+@pytest.mark.gpu
+def test_animation_can_animate_a_scene_object_alongside_tx(has_cuda):
+    """Selecting a scene object in the Moving objects multiselect and
+    pressing Run produces a TrajectoryTrace with one MovingObjectTrace
+    whose start matches the object's scene position."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    # Pick an object known to exist in simple_street_canyon
+    at.multiselect(key="rt_anim_moving_objs").set_value(["building_6"]).run(timeout=60)
+    at.select_slider(key="rt_anim_frames").set_value(3).run(timeout=60)
+    at.button(key="rt_anim_run").click().run(timeout=120)
+    assert not at.exception, at.exception
+
+    traj = at.session_state["rt_anim_result"]
+    assert len(traj.moving_objects) == 1
+    ot = traj.moving_objects[0]
+    assert ot.name == "building_6"
+    assert ot.positions.shape == (3, 3)
+    # Start position came from the scene (≠ the user-typed end)
+    assert ot.start_position != ot.end_position
 
 
 @pytest.mark.gpu

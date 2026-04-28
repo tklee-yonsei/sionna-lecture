@@ -17,8 +17,8 @@ import streamlit as st
 from src.rt.click import update_for_click
 from src.rt.coverage import compute_coverage
 from src.rt.geometry import extract_scene_geometry
-from src.rt.scenes import AVAILABLE_SCENES, trace_paths
-from src.rt.trajectory import trace_trajectory
+from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths
+from src.rt.trajectory import MovingObject, trace_trajectory
 
 
 # Tab-stable colour palettes
@@ -110,6 +110,12 @@ def _scene_mesh(scene_name):
         bucket = out_f if m.kind == "floor" else out_b
         bucket.append({"name": m.name, "v": m.vertices, "f": m.faces})
     return out_b, out_f
+
+
+@st.cache_data(show_spinner=False)
+def _scene_objects(scene_name):
+    """``[(name, current_position), ...]`` for the named scene."""
+    return list_scene_objects(scene_name)
 
 
 # --- sidebar ---------------------------------------------------------------
@@ -475,7 +481,8 @@ with tab_cir:
 
 # ============================================================== Animation
 
-def _animation_dynamic_traces(frame, moving_tx_index: int):
+def _animation_dynamic_traces(frame, traj, frame_idx: int, moving_tx_index: int, mesh_lookup):
+    """Per-frame traces: combined paths + moving Tx + each moving object's mesh."""
     sep = np.full((1, 3), np.nan)
     if frame.num_paths > 0:
         blocks = []
@@ -487,7 +494,7 @@ def _animation_dynamic_traces(frame, moving_tx_index: int):
         xyz = np.full((0, 3), np.nan)
 
     moving_tx = frame.tx_positions[moving_tx_index]
-    return [
+    traces = [
         go.Scatter3d(
             x=xyz[:, 0], y=xyz[:, 1], z=xyz[:, 2],
             mode="lines",
@@ -502,15 +509,33 @@ def _animation_dynamic_traces(frame, moving_tx_index: int):
             name=f"Tx {moving_tx_index}", showlegend=False,
         ),
     ]
+    for ot in traj.moving_objects:
+        mesh = mesh_lookup.get(ot.name)
+        if mesh is None:
+            continue
+        offset = np.asarray(ot.positions[frame_idx]) - np.asarray(ot.start_position)
+        v = mesh["v"] + offset
+        f = mesh["f"]
+        traces.append(go.Mesh3d(
+            x=v[:, 0], y=v[:, 1], z=v[:, 2],
+            i=f[:, 0], j=f[:, 1], k=f[:, 2],
+            color="#ff5577", opacity=0.55, flatshading=True,
+            name=ot.name, showlegend=False, hoverinfo="skip",
+        ))
+    return traces
 
 
 def _build_animation_figure(traj, moving_tx_index, scene_name):
     rxs = traj.rx_positions
     static_tx = traj.static_tx_positions
+    moving_names = {ot.name for ot in traj.moving_objects}
 
     static_traces = []
     buildings, floors = _scene_mesh(scene_name)
+    mesh_lookup = {m["name"]: m for m in buildings + floors}
     for m in floors:
+        if m["name"] in moving_names:
+            continue
         v, f = m["v"], m["f"]
         static_traces.append(go.Mesh3d(
             x=v[:, 0], y=v[:, 1], z=v[:, 2],
@@ -519,12 +544,23 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
             showlegend=False, hoverinfo="skip",
         ))
     for m in buildings:
+        if m["name"] in moving_names:
+            continue
         v, f = m["v"], m["f"]
         static_traces.append(go.Mesh3d(
             x=v[:, 0], y=v[:, 1], z=v[:, 2],
             i=f[:, 0], j=f[:, 1], k=f[:, 2],
             color="#9aa6b8", opacity=0.30, flatshading=True,
             showlegend=False, hoverinfo="skip",
+        ))
+    # Object trajectories — orange-pink dotted lines so the user sees where
+    # each moving object came from and where it's headed.
+    for ot in traj.moving_objects:
+        static_traces.append(go.Scatter3d(
+            x=ot.positions[:, 0], y=ot.positions[:, 1], z=ot.positions[:, 2],
+            mode="lines",
+            line=dict(color="#ff5577", dash="dot", width=2),
+            name=f"{ot.name} trajectory", hoverinfo="skip",
         ))
     txp = traj.tx_path
     static_traces.append(go.Scatter3d(
@@ -550,14 +586,18 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
             name=f"Rx {j}",
         ))
 
-    initial = _animation_dynamic_traces(traj.frames[0], moving_tx_index)
+    num_dynamic = 2 + len(traj.moving_objects)
+    dynamic_indices = list(range(num_dynamic))
+    initial = _animation_dynamic_traces(
+        traj.frames[0], traj, 0, moving_tx_index, mesh_lookup,
+    )
     fig = go.Figure(
         data=initial + static_traces,
         frames=[
             go.Frame(
                 name=f"f{i}",
-                data=_animation_dynamic_traces(f, moving_tx_index),
-                traces=[0, 1],
+                data=_animation_dynamic_traces(f, traj, i, moving_tx_index, mesh_lookup),
+                traces=dynamic_indices,
             )
             for i, f in enumerate(traj.frames)
         ],
@@ -618,6 +658,49 @@ with tab_anim:
         n_frames = st.select_slider(
             "Frames", options=[3, 5, 10, 15, 20], value=10, key="rt_anim_frames",
         )
+    with st.expander("Moving scene objects (선택)", expanded=False):
+        st.caption(
+            "선택한 scene object 가 Tx 와 같은 frame 으로 함께 이동합니다. "
+            "벽이나 건물도 가능 — 'LOS 가 막히면 어떻게 되나' 류 시연용."
+        )
+        try:
+            obj_pairs = _scene_objects(scene_name)
+        except Exception as e:
+            obj_pairs = []
+            st.warning(f"scene object 를 불러오지 못했어요: {e}")
+        all_object_names = [name for name, _ in obj_pairs]
+        obj_lookup = dict(obj_pairs)
+        selected_names = st.multiselect(
+            "이동시킬 object",
+            options=all_object_names, default=[],
+            key="rt_anim_moving_objs",
+        )
+        moving_specs: list[MovingObject] = []
+        for name in selected_names:
+            start_pos = obj_lookup.get(name, (0.0, 0.0, 0.0))
+            cols = st.columns(3)
+            with cols[0]:
+                ox = st.number_input(
+                    f"{name} End X",
+                    value=float(start_pos[0] + 30.0), step=1.0,
+                    key=f"rt_anim_obj_{name}_x",
+                )
+            with cols[1]:
+                oy = st.number_input(
+                    f"{name} End Y",
+                    value=float(start_pos[1]), step=1.0,
+                    key=f"rt_anim_obj_{name}_y",
+                )
+            with cols[2]:
+                oz = st.number_input(
+                    f"{name} End Z",
+                    value=float(start_pos[2]), step=0.5,
+                    key=f"rt_anim_obj_{name}_z",
+                )
+            moving_specs.append(MovingObject(
+                name=name, end_position=(float(ox), float(oy), float(oz)),
+            ))
+
     run_anim = st.button(
         "▶ Run trajectory", type="primary", key="rt_anim_run", width="stretch",
     )
@@ -632,6 +715,7 @@ with tab_anim:
                 rx_positions=rx_positions,
                 other_tx_positions=other_tx,
                 moving_tx_index=int(moving_idx),
+                moving_objects=moving_specs if moving_specs else None,
                 num_frames=int(n_frames),
                 max_depth=int(max_depth),
                 frequency_hz=float(freq_hz),
