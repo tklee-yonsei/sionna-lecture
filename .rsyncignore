@@ -1,0 +1,18 @@
+.git/
+__pycache__/
+*.pyc
+*.egg-info/
+.venv/
+.DS_Store
+.streamlit/cache/
+.streamlit/secrets.toml
+node_modules/
+.pytest_cache/
+
+# Big locally-built artifacts — regenerate on ou instead
+assets/precomputed/
+assets/blender_renders/
+
+# .blend files are large; keep local only unless explicitly synced
+*.blend
+*.blend1

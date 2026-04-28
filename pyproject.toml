@@ -1,0 +1,25 @@
+[project]
+name = "sionna-lecture"
+version = "0.1.0"
+description = "Demo materials for a graduate communications-course lecture on Sionna 2.x"
+requires-python = ">=3.11"
+dependencies = [
+    "sionna>=2.0",
+    "sionna-rt>=2.0",
+    "torch",
+    "streamlit>=1.40",
+    "plotly",
+    "matplotlib",
+    "numpy",
+    "scipy",
+    "h5py",
+    "ipython",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["src*"]

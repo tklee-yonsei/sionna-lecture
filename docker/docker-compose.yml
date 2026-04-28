@@ -1,0 +1,32 @@
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: sionna-lecture:latest
+    container_name: sionna-lecture
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility,graphics
+      - PYTHONPATH=/workspace
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ports:
+      - "8501:8501"
+    volumes:
+      - ../app:/workspace/app
+      - ../src:/workspace/src
+      - ../scripts:/workspace/scripts
+      - ../assets:/workspace/assets
+    working_dir: /workspace
+    restart: unless-stopped
+    command: >
+      streamlit run app/Home.py
+      --server.address=0.0.0.0
+      --server.port=8501
+      --browser.gatherUsageStats=false

@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.DS_Store
+
+# Streamlit
+.streamlit/cache/
+.streamlit/secrets.toml
+
+# Heavy artifacts
+assets/precomputed/*
+!assets/precomputed/.gitkeep
+assets/blender_renders/*
+!assets/blender_renders/.gitkeep
+
+# Blender backup
+*.blend1
+
+# Local env
+.env
