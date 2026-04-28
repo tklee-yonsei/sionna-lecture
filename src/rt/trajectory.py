@@ -4,17 +4,39 @@ The Animation tab uses this to pre-compute every keyframe before rendering,
 so playback in the browser (via plotly ``frames``) is instantaneous.
 
 The trajectory animates *one* of the transmitters (Tx 0 by default); the
-remaining Tx and all Rx stay at the positions the caller provides.
+remaining Tx and all Rx stay at the positions the caller provides. Scene
+objects can also be animated alongside the Tx (e.g., 'a car drives down
+the canyon while Tx moves the other way') via ``moving_objects``.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Optional, Sequence
 
 import numpy as np
 
-from src.rt.scenes import PathTraceResult, Position, trace_paths
+from src.rt.scenes import PathTraceResult, Position, list_scene_objects, trace_paths
+
+
+@dataclass(frozen=True)
+class MovingObject:
+    """Animation spec for one scene object.
+
+    The start position is read from the scene at trace time, so the caller
+    only supplies an end position (and the object's name).
+    """
+    name: str
+    end_position: Position
+
+
+@dataclass(frozen=True)
+class MovingObjectTrace:
+    """Per-frame positions of an animated scene object."""
+    name: str
+    start_position: Position
+    end_position: Position
+    positions: np.ndarray  # (num_frames, 3)
 
 
 def interp_positions(
@@ -41,6 +63,7 @@ class TrajectoryTrace:
     rx_positions: list[Position]
     moving_tx_index: int
     static_tx_positions: list[Position]
+    moving_objects: list[MovingObjectTrace]
     frames: list[PathTraceResult]
 
     @property
@@ -64,6 +87,7 @@ def trace_trajectory(
     *,
     other_tx_positions: Sequence[Position] = (),
     moving_tx_index: int = 0,
+    moving_objects: Optional[Sequence[MovingObject]] = None,
     num_frames: int = 10,
     max_depth: int = 3,
     frequency_hz: float = 3.5e9,
@@ -79,6 +103,9 @@ def trace_trajectory(
             ends up at that position in every frame's ``tx_positions``.
         moving_tx_index: index assigned to the moving Tx in the per-frame
             ``PathTraceResult.tx_positions`` list.
+        moving_objects: optional scene objects that animate along with the
+            Tx. Each :class:`MovingObject` only specifies an end position;
+            the start is looked up from the scene.
         num_frames, max_depth, frequency_hz: passed through.
     """
     positions = interp_positions(tx_start, tx_end, num_frames)
@@ -90,14 +117,34 @@ def trace_trajectory(
             f"for {len(others)} stationary Tx"
         )
 
+    # Resolve start positions for any moving scene objects from the scene file.
+    obj_traces: list[MovingObjectTrace] = []
+    if moving_objects:
+        scene_objs = dict(list_scene_objects(scene_name))
+        for spec in moving_objects:
+            if spec.name not in scene_objs:
+                raise ValueError(
+                    f"object {spec.name!r} not in scene {scene_name!r}"
+                )
+            start = scene_objs[spec.name]
+            end = tuple(float(c) for c in spec.end_position)
+            obj_traces.append(MovingObjectTrace(
+                name=spec.name,
+                start_position=start,
+                end_position=end,
+                positions=interp_positions(start, end, num_frames),
+            ))
+
     frames: list[PathTraceResult] = []
-    for p in positions:
+    for i, p in enumerate(positions):
         moving = tuple(float(c) for c in p)
-        # Place the moving Tx at the requested index in the Tx list.
         full_tx = list(others)
         full_tx.insert(moving_tx_index, moving)
+        overrides = {ot.name: tuple(float(c) for c in ot.positions[i])
+                     for ot in obj_traces} if obj_traces else None
         frames.append(trace_paths(
             scene_name, full_tx, rxs,
+            object_overrides=overrides,
             max_depth=max_depth,
             frequency_hz=frequency_hz,
         ))
@@ -107,5 +154,6 @@ def trace_trajectory(
         rx_positions=rxs,
         moving_tx_index=moving_tx_index,
         static_tx_positions=others,
+        moving_objects=obj_traces,
         frames=frames,
     )

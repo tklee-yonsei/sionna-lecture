@@ -5,7 +5,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from src.rt.trajectory import TrajectoryTrace, interp_positions, trace_trajectory
+from src.rt.trajectory import (
+    MovingObject,
+    MovingObjectTrace,
+    TrajectoryTrace,
+    interp_positions,
+    trace_trajectory,
+)
 
 
 # ---------- interp_positions (no GPU needed) -------------------------------
@@ -109,3 +115,56 @@ def test_trajectory_with_two_rx_runs_solver_per_frame(has_cuda):
     # Each frame should contain 2 links (1 Tx × 2 Rx)
     for f in traj.frames:
         assert f.num_links == 2
+
+
+# ---------- moving scene objects ------------------------------------------
+
+@pytest.mark.gpu
+def test_moving_object_trace_records_start_end_and_per_frame_positions(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    end_pos = (0.0, 0.1, 13.0)
+    traj = trace_trajectory(
+        CANYON, tx_start=(-25.0, 0.1, 25.0), tx_end=(25.0, 0.1, 25.0),
+        rx_positions=[(0.0, 0.1, 1.5)],
+        moving_objects=[MovingObject(name="building_6", end_position=end_pos)],
+        num_frames=5, max_depth=2,
+    )
+    assert len(traj.moving_objects) == 1
+    ot = traj.moving_objects[0]
+    assert isinstance(ot, MovingObjectTrace)
+    assert ot.name == "building_6"
+    np.testing.assert_allclose(ot.positions[-1], end_pos, atol=1e-3)
+    assert ot.positions.shape == (5, 3)
+    # Start position came from the scene
+    assert ot.start_position != end_pos
+
+
+@pytest.mark.gpu
+def test_moving_object_actually_moves_across_frames(has_cuda):
+    """When an object's path covers a long distance, the per-frame total
+    received power must vary — proving the per-frame override hits the solver."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    traj = trace_trajectory(
+        CANYON, tx_start=(-25.0, 0.1, 25.0), tx_end=(-25.0, 0.1, 25.0),  # static Tx
+        rx_positions=[(25.0, 0.1, 1.5)],
+        moving_objects=[MovingObject(name="building_6", end_position=(0.0, 0.1, 13.0))],
+        num_frames=5, max_depth=3,
+    )
+    totals = [float(f.links[0].cir_powers.sum()) for f in traj.frames]
+    # First and last total should differ — building_6 traveled a lot
+    assert not np.isclose(totals[0], totals[-1], rtol=1e-3), totals
+
+
+@pytest.mark.gpu
+def test_unknown_moving_object_raises(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    with pytest.raises(ValueError, match="not in scene"):
+        trace_trajectory(
+            CANYON, tx_start=(-25.0, 0.1, 25.0), tx_end=(25.0, 0.1, 25.0),
+            rx_positions=[(0.0, 0.1, 1.5)],
+            moving_objects=[MovingObject(name="phantom", end_position=(0, 0, 0))],
+            num_frames=3, max_depth=2,
+        )
