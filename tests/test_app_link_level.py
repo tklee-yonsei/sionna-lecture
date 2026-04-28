@@ -52,3 +52,29 @@ def test_link_level_page_reacts_to_modulation_change(has_cuda):
     assert not at.exception, f"page raised after switching modulation: {at.exception}"
     metric_values = [m.value for m in at.metric]
     assert "64QAM" in metric_values, metric_values
+
+
+@pytest.mark.gpu
+def test_link_level_page_reacts_to_channel_change(has_cuda):
+    """Switching channel from AWGN to Rayleigh re-runs without error and
+    yields a noticeably worse BER at the default Eb/N0 (8 dB)."""
+    if not has_cuda:
+        pytest.skip("CUDA required")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run()
+
+    def _ber_metric(at) -> str:
+        # The first metric on the page is BER; its formatted value lives in metric.value.
+        return at.metric[0].value
+
+    awgn_ber_str = _ber_metric(at)
+    at.radio(key="channel").set_value("rayleigh-flat").run()
+    assert not at.exception, f"page raised after switching channel: {at.exception}"
+    rayleigh_ber_str = _ber_metric(at)
+
+    # At 8 dB QPSK, AWGN BER is ~0 (often '0.00e+00') while Rayleigh BER is
+    # in the percent range. As long as the rendered string differs, the
+    # selector is reaching simulate_link.
+    assert awgn_ber_str != rayleigh_ber_str, (awgn_ber_str, rayleigh_ber_str)
