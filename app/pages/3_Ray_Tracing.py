@@ -83,6 +83,10 @@ with st.sidebar:
         options=[0.5, 1.0, 2.0, 5.0], value=1.0,
         key="rt_cell",
     )
+    show_floor_rss = st.checkbox(
+        "3D 바닥에 coverage 표시", value=True, key="rt_floor_rss",
+        help="3D Paths 탭에서 바닥 평면을 RSS 히트맵으로 칠합니다.",
+    )
 
 
 tx_pos = (tx_x, tx_y, tx_z)
@@ -120,16 +124,45 @@ with tab_paths:
 
         fig = go.Figure()
 
-        # Scene mesh underlay: floor first (lighter), then buildings.
+        # Scene meshes — buildings always; floor is replaced by the coverage
+        # RSS surface when the floor-coverage toggle is on.
         buildings, floors = _scene_mesh(scene_name)
-        for m in floors:
-            v, f = m["v"], m["f"]
-            fig.add_trace(go.Mesh3d(
-                x=v[:, 0], y=v[:, 1], z=v[:, 2],
-                i=f[:, 0], j=f[:, 1], k=f[:, 2],
-                color="#cccccc", opacity=0.25, flatshading=True,
-                name=m["name"], showlegend=False, hoverinfo="skip",
+
+        if show_floor_rss:
+            cov_floor = _coverage(scene_name, tx_pos, max_depth, freq_hz, (cell_size, cell_size))
+            H, W = cov_floor.shape
+            x_min, x_max, y_min, y_max = cov_floor.extent
+            x_axis = np.linspace(x_min, x_max, W)
+            y_axis = np.linspace(y_min, y_max, H)
+            z_plane = np.full((H, W), cov_floor.measurement_height_m, dtype=np.float32)
+
+            finite_mask = np.isfinite(cov_floor.rss_db)
+            if finite_mask.any():
+                vmin = float(np.nanpercentile(cov_floor.rss_db, 5))
+                vmax = float(np.nanmax(cov_floor.rss_db))
+            else:
+                vmin, vmax = -100.0, -50.0
+            fig.add_trace(go.Surface(
+                x=x_axis, y=y_axis, z=z_plane,
+                surfacecolor=cov_floor.rss_db,
+                colorscale="Viridis",
+                cmin=vmin, cmax=vmax,
+                opacity=0.85,
+                showscale=True,
+                colorbar=dict(title="RSS (dB)", x=0.02, xanchor="left", thickness=12, len=0.6),
+                name="coverage",
+                hoverinfo="skip",
             ))
+        else:
+            for m in floors:
+                v, f = m["v"], m["f"]
+                fig.add_trace(go.Mesh3d(
+                    x=v[:, 0], y=v[:, 1], z=v[:, 2],
+                    i=f[:, 0], j=f[:, 1], k=f[:, 2],
+                    color="#cccccc", opacity=0.25, flatshading=True,
+                    name=m["name"], showlegend=False, hoverinfo="skip",
+                ))
+
         for m in buildings:
             v, f = m["v"], m["f"]
             fig.add_trace(go.Mesh3d(

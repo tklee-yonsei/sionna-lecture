@@ -50,3 +50,17 @@ def test_ray_tracing_page_reacts_to_max_depth(has_cuda):
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
     at.slider(key="rt_depth").set_value(1).run(timeout=60)
     assert not at.exception, f"page raised after lowering depth: {at.exception}"
+
+
+@pytest.mark.gpu
+def test_ray_tracing_page_runs_with_floor_coverage_disabled(has_cuda):
+    """Toggling 'show coverage on floor' off must fall back to the gray
+    floor mesh path without raising."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    at.checkbox(key="rt_floor_rss").set_value(False).run(timeout=60)
+    assert not at.exception, f"page raised after disabling floor coverage: {at.exception}"
