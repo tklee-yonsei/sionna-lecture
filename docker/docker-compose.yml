@@ -23,6 +23,8 @@ services:
       - ../src:/workspace/src
       - ../scripts:/workspace/scripts
       - ../assets:/workspace/assets
+      - ../tests:/workspace/tests
+      - ../pyproject.toml:/workspace/pyproject.toml:ro
     working_dir: /workspace
     restart: unless-stopped
     command: >

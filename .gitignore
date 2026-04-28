@@ -4,6 +4,12 @@ __pycache__/
 .venv/
 .DS_Store
 
+# Tooling state
+.claude/
+.pytest_cache/
+.coverage
+htmlcov/
+
 # Streamlit
 .streamlit/cache/
 .streamlit/secrets.toml
