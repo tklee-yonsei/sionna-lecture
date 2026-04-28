@@ -1,19 +1,260 @@
+"""Session-4 demo: Sionna RT — Mitsuba scene, path tracing, coverage map.
+
+The page calls ``trace_paths`` and ``compute_coverage`` (both numpy-out)
+through ``@st.cache_data`` so dragging Tx/Rx sliders only recomputes when
+inputs change. The 3D path view uses plotly Scatter3d with NaN separators;
+the coverage map uses plotly imshow.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+import plotly.graph_objects as go
 import streamlit as st
+
+from src.rt.coverage import compute_coverage
+from src.rt.scenes import AVAILABLE_SCENES, trace_paths
+
 
 st.set_page_config(page_title="Ray Tracing | Sionna Lecture", page_icon="🏙️", layout="wide")
 
 st.title("🏙️ Sionna RT")
-st.caption("세션 4 — Mitsuba scene / path tracing / coverage map")
+st.caption("세션 4 — Mitsuba scene · path tracing · coverage map · CIR 추출")
 
-st.info("준비 중. RT 의 무거운 결과는 `scripts/precompute_rt.py` 에서 미리 계산해 놓고 여기서 불러오기.")
 
-st.markdown(
-    """
-    ### 다룰 내용
-    - Mitsuba scene 개념 — 3D 모델 + material properties
-    - 도시 scene 로딩 → Tx/Rx 배치
-    - Path tracing — 다중경로, 반사/회절 시각화
-    - Coverage map / Radio map 생성
-    - CIR 추출 — 통계적 채널과 비교
-    """
-)
+# --- cached compute --------------------------------------------------------
+
+@st.cache_data(show_spinner="Path tracing…")
+def _trace(scene_name, tx, rx, max_depth, freq_hz):
+    return trace_paths(
+        scene_name, tuple(tx), tuple(rx),
+        max_depth=int(max_depth),
+        frequency_hz=float(freq_hz),
+    )
+
+
+@st.cache_data(show_spinner="Computing coverage…")
+def _coverage(scene_name, tx, max_depth, freq_hz, cell_size):
+    return compute_coverage(
+        scene_name, tuple(tx),
+        max_depth=int(max_depth),
+        frequency_hz=float(freq_hz),
+        cell_size_m=tuple(cell_size),
+    )
+
+
+# --- sidebar ---------------------------------------------------------------
+
+with st.sidebar:
+    st.subheader("Scene")
+    scene_name = st.selectbox(
+        "Bundled scene",
+        list(AVAILABLE_SCENES),
+        format_func=lambda n: AVAILABLE_SCENES[n],
+        index=0,
+        key="rt_scene",
+    )
+    freq_ghz = st.slider("Frequency (GHz)", 1.0, 60.0, 3.5, 0.5, key="rt_freq")
+
+    st.subheader("Tx / Rx")
+    tx_x = st.slider("Tx X", -150.0, 150.0, -25.0, 1.0, key="rt_tx_x")
+    tx_y = st.slider("Tx Y", -150.0, 150.0, 0.1, 1.0, key="rt_tx_y")
+    tx_z = st.slider("Tx Z", 0.5, 60.0, 25.0, 0.5, key="rt_tx_z")
+    rx_x = st.slider("Rx X", -150.0, 150.0, 25.0, 1.0, key="rt_rx_x")
+    rx_y = st.slider("Rx Y", -150.0, 150.0, 0.1, 1.0, key="rt_rx_y")
+    rx_z = st.slider("Rx Z", 0.5, 60.0, 1.5, 0.5, key="rt_rx_z")
+
+    st.subheader("Solver")
+    max_depth = st.slider("Max bounces", 1, 5, 3, 1, key="rt_depth")
+    cell_size = st.select_slider(
+        "Coverage cell size (m)",
+        options=[0.5, 1.0, 2.0, 5.0], value=1.0,
+        key="rt_cell",
+    )
+
+
+tx_pos = (tx_x, tx_y, tx_z)
+rx_pos = (rx_x, rx_y, rx_z)
+freq_hz = freq_ghz * 1e9
+
+
+# --- tabs ------------------------------------------------------------------
+
+tab_paths, tab_cov, tab_cir = st.tabs([
+    "🌐 3D Paths",
+    "🗺️ Coverage Map",
+    "📈 CIR",
+])
+
+paths_res = _trace(scene_name, tx_pos, rx_pos, max_depth, freq_hz)
+
+
+# ============================================================== 3D Paths
+
+with tab_paths:
+    st.caption(
+        f"{paths_res.num_paths} paths found from Tx → Rx · "
+        f"max-depth = {paths_res.max_depth} · "
+        f"freq = {paths_res.frequency_hz/1e9:.1f} GHz"
+    )
+
+    if paths_res.num_paths == 0:
+        st.warning("이 Tx/Rx 조합에서는 광선이 도달하지 못했습니다. 위치를 조정해 보세요.")
+    else:
+        # Color paths by number of bounces (interactions = valid_len - 2)
+        bounces = paths_res.polyline_valid_lengths - 2
+        max_b = max(int(bounces.max()), 1)
+        palette = ["#ff6b6b", "#0072B2", "#009E73", "#D55E00", "#CC79A7"]
+
+        fig = go.Figure()
+        for b in range(max_b + 1):
+            mask = bounces == b
+            if not mask.any():
+                continue
+            pls = paths_res.polylines[mask]
+            sep = np.full((1, 3), np.nan)
+            xyz_blocks = []
+            for path in pls:
+                # Trim trailing NaN rows beyond valid length
+                xyz_blocks.append(np.vstack([path, sep]))
+            xyz = np.concatenate(xyz_blocks, axis=0)
+            label = "LOS (direct)" if b == 0 else f"{b}-bounce"
+            fig.add_trace(go.Scatter3d(
+                x=xyz[:, 0], y=xyz[:, 1], z=xyz[:, 2],
+                mode="lines",
+                line=dict(width=4 if b == 0 else 2,
+                          color=palette[b % len(palette)]),
+                name=label,
+                opacity=0.9 if b == 0 else 0.6,
+                hoverinfo="skip",
+            ))
+
+        # Tx / Rx markers
+        fig.add_trace(go.Scatter3d(
+            x=[tx_pos[0]], y=[tx_pos[1]], z=[tx_pos[2]],
+            mode="markers+text",
+            marker=dict(size=8, color="#ff8800", symbol="diamond"),
+            text=["Tx"], textposition="top center",
+            name="Tx",
+        ))
+        fig.add_trace(go.Scatter3d(
+            x=[rx_pos[0]], y=[rx_pos[1]], z=[rx_pos[2]],
+            mode="markers+text",
+            marker=dict(size=8, color="#00aaff", symbol="square"),
+            text=["Rx"], textposition="top center",
+            name="Rx",
+        ))
+
+        fig.update_layout(
+            height=560,
+            margin=dict(l=0, r=0, t=10, b=0),
+            scene=dict(
+                xaxis_title="X (m)",
+                yaxis_title="Y (m)",
+                zaxis_title="Z (m)",
+                aspectmode="data",
+            ),
+            legend=dict(yanchor="top", y=0.98, xanchor="right", x=0.98),
+        )
+        st.plotly_chart(fig, width="stretch")
+
+
+# =============================================================== Coverage
+
+with tab_cov:
+    cov = _coverage(scene_name, tx_pos, max_depth, freq_hz, (cell_size, cell_size))
+    finite = np.isfinite(cov.rss_db)
+    if not finite.any():
+        st.warning("커버리지 셀이 모두 그림자입니다. Tx 위치를 바꿔보세요.")
+    else:
+        rss = np.where(finite, cov.rss_db, np.nan)
+        floor = float(np.nanpercentile(rss, 5))
+        ceil = float(np.nanmax(rss))
+        x_min, x_max, y_min, y_max = cov.extent
+        H, W = cov.shape
+
+        fig = go.Figure(go.Heatmap(
+            z=rss,
+            x=np.linspace(x_min, x_max, W),
+            y=np.linspace(y_min, y_max, H),
+            colorscale="Viridis",
+            zmin=floor, zmax=ceil,
+            colorbar=dict(title="RSS (dB)"),
+            hovertemplate="x=%{x:.1f} m<br>y=%{y:.1f} m<br>RSS=%{z:.1f} dB<extra></extra>",
+        ))
+        fig.add_trace(go.Scatter(
+            x=[tx_pos[0]], y=[tx_pos[1]],
+            mode="markers+text",
+            marker=dict(symbol="star", size=18, color="#ff8800",
+                        line=dict(color="black", width=1)),
+            text=["Tx"], textposition="top center",
+            name="Tx", showlegend=False,
+        ))
+        fig.update_layout(
+            height=520,
+            margin=dict(l=10, r=10, t=10, b=10),
+            xaxis=dict(title="X (m)", scaleanchor="y"),
+            yaxis=dict(title="Y (m)"),
+        )
+        st.plotly_chart(fig, width="stretch")
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Cells", f"{H} × {W}")
+        c2.metric("Cell size", f"{cov.cell_size_m[0]:g} m")
+        c3.metric("RSS peak", f"{ceil:.1f} dB")
+        c4.metric("Shadow cells", f"{int((~finite).sum()):,} / {finite.size:,}")
+
+
+# =================================================================== CIR
+
+with tab_cir:
+    if paths_res.num_paths == 0:
+        st.warning("표시할 경로가 없습니다.")
+    else:
+        powers_db = 10.0 * np.log10(np.maximum(paths_res.cir_powers, 1e-30))
+        floor = float(np.percentile(powers_db, 5)) - 5.0
+
+        fig = go.Figure()
+        for tau, p_db in zip(paths_res.cir_delays_ns, powers_db):
+            fig.add_trace(go.Scatter(
+                x=[tau, tau], y=[floor, p_db],
+                mode="lines",
+                line=dict(color="#0072B2", width=2),
+                showlegend=False, hoverinfo="skip",
+            ))
+        fig.add_trace(go.Scatter(
+            x=paths_res.cir_delays_ns, y=powers_db,
+            mode="markers",
+            marker=dict(color="#0072B2", size=8),
+            name="paths",
+            hovertemplate="τ=%{x:.2f} ns<br>|a|²=%{y:.1f} dB<extra></extra>",
+        ))
+        fig.update_layout(
+            height=440,
+            margin=dict(l=10, r=10, t=10, b=10),
+            xaxis=dict(title="delay (ns)"),
+            yaxis=dict(title="|a|² (dB)"),
+            showlegend=False,
+        )
+        st.plotly_chart(fig, width="stretch")
+
+        c1, c2, c3 = st.columns(3)
+        los_idx = int(np.argmin(paths_res.cir_delays_s))
+        rms_delay = float(np.sqrt(
+            np.average(
+                (paths_res.cir_delays_s - paths_res.cir_delays_s[los_idx]) ** 2,
+                weights=paths_res.cir_powers,
+            )
+        )) * 1e9
+        c1.metric("Paths", paths_res.num_paths)
+        c2.metric("LOS delay", f"{paths_res.cir_delays_ns[los_idx]:.2f} ns")
+        c3.metric("RMS delay spread", f"{rms_delay:.2f} ns")
+
+        with st.expander("Path 별 정보 표"):
+            import pandas as pd  # only loaded when expanded
+            df = pd.DataFrame({
+                "delay (ns)": paths_res.cir_delays_ns,
+                "|a|² (dB)": powers_db,
+                "interactions": paths_res.polyline_valid_lengths - 2,
+            }).sort_values("delay (ns)").reset_index(drop=True)
+            st.dataframe(df, width="stretch")
