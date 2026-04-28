@@ -238,10 +238,13 @@ with tab_paths:
                 yaxis_title="Y (m)",
                 zaxis_title="Z (m)",
                 aspectmode="data",
+                # uirevision keeps the camera/zoom/rotation across re-renders
+                # as long as the value is unchanged — survives slider tweaks.
+                uirevision="rt_paths_3d",
             ),
             legend=dict(yanchor="top", y=0.98, xanchor="right", x=0.98),
         )
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(fig, width="stretch", key="rt_paths_chart")
 
 
 # =============================================================== Coverage
@@ -288,6 +291,8 @@ with tab_cov:
             margin=dict(l=10, r=10, t=10, b=10),
             xaxis=dict(title="X (m)", scaleanchor="y"),
             yaxis=dict(title="Y (m)"),
+            # 2D zoom/pan persists across reruns triggered by clicks elsewhere.
+            uirevision="rt_coverage_2d",
         )
         st.caption(
             f"히트맵의 셀을 클릭하면 그 (X, Y) 좌표가 사이드바의 **{st.session_state.get('rt_click_target', 'Tx')}** 슬라이더로 들어갑니다."
@@ -441,7 +446,14 @@ def _build_animation_figure(traj, scene_name):
     fig.update_layout(
         height=560,
         margin=dict(l=0, r=0, t=10, b=80),
-        scene=dict(xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)", aspectmode="data"),
+        scene=dict(
+            xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)",
+            aspectmode="data",
+            # Keep camera state across frame transitions — without this,
+            # plotly's animate method snaps back to the default view on
+            # every frame change.
+            uirevision="rt_anim_3d",
+        ),
         updatemenus=[{
             "type": "buttons",
             "showactive": False,
