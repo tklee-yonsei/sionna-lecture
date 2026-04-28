@@ -12,6 +12,7 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
+from src.rt.click import update_for_click
 from src.rt.coverage import compute_coverage
 from src.rt.geometry import extract_scene_geometry
 from src.rt.scenes import AVAILABLE_SCENES, trace_paths
@@ -55,6 +56,17 @@ def _scene_mesh(scene_name):
     return out_b, out_f
 
 
+# Process any pending Coverage-map click *before* the Tx/Rx sliders run, so
+# the slider widgets pick up the new session-state values on this rerun.
+_click_updates = update_for_click(
+    st.session_state.get("rt_cov_chart"),
+    target=st.session_state.get("rt_click_target", "Tx"),
+    last_sig=st.session_state.get("_rt_last_click_sig"),
+)
+for _k, _v in _click_updates.items():
+    st.session_state[_k] = _v
+
+
 # --- sidebar ---------------------------------------------------------------
 
 with st.sidebar:
@@ -69,6 +81,12 @@ with st.sidebar:
     freq_ghz = st.slider("Frequency (GHz)", 1.0, 60.0, 3.5, 0.5, key="rt_freq")
 
     st.subheader("Tx / Rx")
+    st.radio(
+        "Coverage 맵 클릭 → 옮길 대상",
+        options=["Tx", "Rx"], index=0, horizontal=True,
+        key="rt_click_target",
+        help="Coverage Map 탭의 히트맵에서 셀을 클릭하면 X/Y 좌표가 여기 선택된 단말로 들어갑니다.",
+    )
     tx_x = st.slider("Tx X", -150.0, 150.0, -25.0, 1.0, key="rt_tx_x")
     tx_y = st.slider("Tx Y", -150.0, 150.0, 0.1, 1.0, key="rt_tx_y")
     tx_z = st.slider("Tx Z", 0.5, 60.0, 25.0, 0.5, key="rt_tx_z")
@@ -255,13 +273,29 @@ with tab_cov:
             text=["Tx"], textposition="top center",
             name="Tx", showlegend=False,
         ))
+        fig.add_trace(go.Scatter(
+            x=[rx_pos[0]], y=[rx_pos[1]],
+            mode="markers+text",
+            marker=dict(symbol="square", size=14, color="#00aaff",
+                        line=dict(color="black", width=1)),
+            text=["Rx"], textposition="top center",
+            name="Rx", showlegend=False,
+        ))
         fig.update_layout(
             height=520,
             margin=dict(l=10, r=10, t=10, b=10),
             xaxis=dict(title="X (m)", scaleanchor="y"),
             yaxis=dict(title="Y (m)"),
         )
-        st.plotly_chart(fig, width="stretch")
+        st.caption(
+            f"히트맵의 셀을 클릭하면 그 (X, Y) 좌표가 사이드바의 **{st.session_state.get('rt_click_target', 'Tx')}** 슬라이더로 들어갑니다."
+        )
+        st.plotly_chart(
+            fig, width="stretch",
+            on_select="rerun",
+            selection_mode="points",
+            key="rt_cov_chart",
+        )
 
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Cells", f"{H} × {W}")

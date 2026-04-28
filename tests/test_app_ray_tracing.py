@@ -64,3 +64,43 @@ def test_ray_tracing_page_runs_with_floor_coverage_disabled(has_cuda):
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
     at.checkbox(key="rt_floor_rss").set_value(False).run(timeout=60)
     assert not at.exception, f"page raised after disabling floor coverage: {at.exception}"
+
+
+@pytest.mark.gpu
+def test_click_target_radio_defaults_to_tx_and_toggles_to_rx(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    radio = at.radio(key="rt_click_target")
+    assert radio.value == "Tx"
+    radio.set_value("Rx").run(timeout=60)
+    assert not at.exception, at.exception
+    assert at.session_state["rt_click_target"] == "Rx"
+
+
+@pytest.mark.gpu
+def test_injected_map_click_moves_tx_position(has_cuda):
+    """End-to-end: an injected fake selection state, processed by
+    update_for_click at the top of the page module, must shift the Tx X/Y
+    sliders to the clicked coordinates on the next run."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from types import SimpleNamespace
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+
+    # Default click target is Tx. Inject a heatmap click at (10, 20).
+    at.session_state["rt_cov_chart"] = SimpleNamespace(
+        selection=SimpleNamespace(points=[
+            {"curve_number": 0, "point_number": 0, "x": 10.0, "y": 20.0}
+        ])
+    )
+    at.run(timeout=60)
+    assert not at.exception, at.exception
+    assert at.session_state["rt_tx_x"] == pytest.approx(10.0)
+    assert at.session_state["rt_tx_y"] == pytest.approx(20.0)
