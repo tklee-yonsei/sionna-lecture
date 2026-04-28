@@ -168,3 +168,54 @@ def test_unknown_moving_object_raises(has_cuda):
             moving_objects=[MovingObject(name="phantom", end_position=(0, 0, 0))],
             num_frames=3, max_depth=2,
         )
+
+
+# ---------- spawned cars --------------------------------------------------
+
+@pytest.mark.gpu
+def test_trajectory_records_one_car_trace_per_spec(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    from src.rt.traffic import CarSpec
+    traj = trace_trajectory(
+        CANYON, tx_start=(-25.0, 0.1, 25.0), tx_end=(25.0, 0.1, 25.0),
+        rx_positions=[(0.0, 0.1, 1.5)],
+        cars=[
+            CarSpec(name="car_0", start_position=(-30.0, -3.0, 0.5),
+                    end_position=(30.0, -3.0, 0.5)),
+            CarSpec(name="car_1", start_position=(30.0, 3.0, 0.5),
+                    end_position=(-30.0, 3.0, 0.5)),
+        ],
+        num_frames=3, max_depth=2,
+    )
+    assert len(traj.cars) == 2
+    np.testing.assert_allclose(traj.cars[0].positions[0], (-30.0, -3.0, 0.5), atol=1e-3)
+    np.testing.assert_allclose(traj.cars[0].positions[-1], (30.0, -3.0, 0.5), atol=1e-3)
+    # Each frame's PathTraceResult records the actual scene (cars added)
+    for f in traj.frames:
+        # tx_positions has 1, plus cars are scene objects (not Tx), so num_tx == 1
+        assert f.num_tx == 1
+
+
+@pytest.mark.gpu
+def test_cars_in_path_change_link_power_across_frames(has_cuda):
+    """When a car drives along the LOS line at street level, the link's
+    total received power must vary across frames. Tx and Rx are placed at
+    pedestrian height (~1.5 m) so the 1.5-m-tall car can actually block."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    from src.rt.traffic import CarSpec
+    traj = trace_trajectory(
+        CANYON, tx_start=(-25.0, 0.1, 1.5), tx_end=(-25.0, 0.1, 1.5),
+        rx_positions=[(25.0, 0.1, 1.5)],
+        cars=[
+            CarSpec(name="car_los", start_position=(-30.0, 0.1, 0.5),
+                    end_position=(30.0, 0.1, 0.5)),
+        ],
+        num_frames=4, max_depth=3,
+    )
+    totals = [float(f.links[0].cir_powers.sum()) for f in traj.frames]
+    assert max(totals) > 0
+    assert max(totals) - min(totals) > 0.05 * max(totals), (
+        f"car driving the LOS produced no measurable power change: {totals}"
+    )

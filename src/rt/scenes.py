@@ -19,6 +19,7 @@ import numpy as np
 import drjit as dr
 import mitsuba as mi
 from sionna.rt import (
+    ITURadioMaterial,
     PathSolver,
     PlanarArray,
     Receiver,
@@ -223,12 +224,39 @@ def _apply_object_overrides(scn, overrides: Mapping[str, Position]) -> None:
         _set_object_position(scn, vp_key, scn.objects[name], new_pos)
 
 
+def _spawn_cars(scn, cars: Mapping[str, Position]) -> None:
+    """Add a fresh ``low_poly_car`` instance for every ``(name, position)`` and
+    move it to that position. Names must be unique within the scene.
+
+    All cars share one :class:`ITURadioMaterial` instance so we don't get the
+    'Name 'bsdf' is already used' clash that happens when multiple
+    ``low_poly_car`` shapes try to register their default per-shape material.
+    """
+    if not cars:
+        return
+    shared_mat = ITURadioMaterial("rt_demo_car_mat", "metal", 1.0)
+    new_objects = []
+    for name in cars:
+        if name in scn.objects:
+            raise ValueError(f"car name {name!r} clashes with existing scene object")
+        new_objects.append(SceneObject(
+            fname=scene_module.low_poly_car,
+            name=name,
+            radio_material=shared_mat,
+        ))
+    scn.edit(add=new_objects)
+    # scn.edit rebuilt mi_scene_params; the content-match bypass picks up
+    # the new vertex-positions keys.
+    _apply_object_overrides(scn, dict(cars))
+
+
 def trace_paths(
     scene_name: str,
     tx_positions: Sequence[Position],
     rx_positions: Sequence[Position],
     *,
     object_overrides: Optional[Mapping[str, Position]] = None,
+    cars: Optional[Mapping[str, Position]] = None,
     max_depth: int = 3,
     frequency_hz: float = 3.5e9,
 ) -> PathTraceResult:
@@ -260,6 +288,8 @@ def trace_paths(
     scn.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
     scn.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
 
+    if cars:
+        _spawn_cars(scn, cars)
     if object_overrides:
         _apply_object_overrides(scn, object_overrides)
 

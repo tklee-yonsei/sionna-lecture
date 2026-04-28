@@ -18,6 +18,7 @@ from src.rt.scenes import (
     _apply_object_overrides,
     _load_scene_stable,
     _resolve_scene_path,
+    _spawn_cars,
 )
 
 
@@ -80,18 +81,23 @@ def extract_scene_geometry(
     scene_name: str,
     *,
     object_overrides: Optional[Mapping[str, Position]] = None,
+    cars: Optional[Mapping[str, Position]] = None,
 ) -> list[SceneMesh]:
     """Return one :class:`SceneMesh` per object in the named scene.
 
     Args:
-        object_overrides: optional ``{name: (x, y, z)}``. Sionna mutates the
-            mesh's vertex buffer when ``SceneObject.position`` is set, so
-            after the override the returned :class:`SceneMesh.vertices`
+        object_overrides: optional ``{name: (x, y, z)}``. The override
+            uses scenes' content-match bypass so the returned vertices
             already reflect the moved object.
+        cars: optional ``{name: (x, y, z)}`` of additional ``low_poly_car``
+            instances to spawn into the scene at the given positions —
+            handy for the Animation tab's traffic demo.
     """
     scene_path = _resolve_scene_path(scene_name)
     scn = _load_scene_stable(scene_path)
 
+    if cars:
+        _spawn_cars(scn, cars)
     if object_overrides:
         _apply_object_overrides(scn, object_overrides)
 

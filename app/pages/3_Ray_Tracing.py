@@ -18,6 +18,7 @@ from src.rt.click import update_for_click
 from src.rt.coverage import compute_coverage
 from src.rt.geometry import extract_scene_geometry, movable_objects
 from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths
+from src.rt.traffic import CarSpec, traffic_pattern
 from src.rt.trajectory import MovingObject, trace_trajectory
 
 
@@ -123,6 +124,20 @@ def _movable_objects(scene_name):
     """``[(name, current_position), ...]`` of likely-movable objects only
     (passes :func:`src.rt.geometry.movable_objects` heuristic)."""
     return movable_objects(scene_name)
+
+
+@st.cache_data(show_spinner=False)
+def _car_template_mesh():
+    """Vertices and faces of a single ``low_poly_car`` placed at the origin.
+    Cached once — every car instance just shifts these vertices."""
+    meshes = extract_scene_geometry(
+        "simple_street_canyon",
+        cars={"_template_car": (0.0, 0.0, 0.0)},
+    )
+    for m in meshes:
+        if m.name == "_template_car":
+            return m.vertices.copy(), m.faces.copy()
+    raise RuntimeError("car template extraction failed")
 
 
 # --- sidebar ---------------------------------------------------------------
@@ -488,8 +503,10 @@ with tab_cir:
 
 # ============================================================== Animation
 
-def _animation_dynamic_traces(frame, traj, frame_idx: int, moving_tx_index: int, mesh_lookup):
-    """Per-frame traces: combined paths + moving Tx + each moving object's mesh."""
+def _animation_dynamic_traces(frame, traj, frame_idx, moving_tx_index, mesh_lookup,
+                              car_template_v=None, car_template_f=None):
+    """Per-frame traces: combined paths + moving Tx + each moving object mesh
+    + each spawned car's mesh."""
     sep = np.full((1, 3), np.nan)
     if frame.num_paths > 0:
         blocks = []
@@ -529,6 +546,17 @@ def _animation_dynamic_traces(frame, traj, frame_idx: int, moving_tx_index: int,
             color="#ff5577", opacity=0.55, flatshading=True,
             name=ot.name, showlegend=False, hoverinfo="skip",
         ))
+    if car_template_v is not None and traj.cars:
+        for ci, ct in enumerate(traj.cars):
+            pos = np.asarray(ct.positions[frame_idx])
+            v = car_template_v + pos  # template centered at origin → translate
+            traces.append(go.Mesh3d(
+                x=v[:, 0], y=v[:, 1], z=v[:, 2],
+                i=car_template_f[:, 0], j=car_template_f[:, 1], k=car_template_f[:, 2],
+                color=_TX_COLORS[(ci + 2) % len(_TX_COLORS)],
+                opacity=0.7, flatshading=True,
+                name=ct.name, showlegend=False, hoverinfo="skip",
+            ))
     return traces
 
 
@@ -540,6 +568,11 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
     static_traces = []
     buildings, floors = _scene_mesh(scene_name)
     mesh_lookup = {m["name"]: m for m in buildings + floors}
+
+    if traj.cars:
+        car_template_v, car_template_f = _car_template_mesh()
+    else:
+        car_template_v, car_template_f = None, None
     for m in floors:
         if m["name"] in moving_names:
             continue
@@ -593,17 +626,30 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
             name=f"Rx {j}",
         ))
 
-    num_dynamic = 2 + len(traj.moving_objects)
+    # Add a dotted line per-car showing each car's full trajectory
+    for ct in traj.cars:
+        static_traces.append(go.Scatter3d(
+            x=ct.positions[:, 0], y=ct.positions[:, 1], z=ct.positions[:, 2],
+            mode="lines",
+            line=dict(color="#aa4488", dash="dot", width=1.5),
+            name=f"{ct.name} trajectory", hoverinfo="skip", showlegend=False,
+        ))
+
+    num_dynamic = 2 + len(traj.moving_objects) + len(traj.cars)
     dynamic_indices = list(range(num_dynamic))
     initial = _animation_dynamic_traces(
         traj.frames[0], traj, 0, moving_tx_index, mesh_lookup,
+        car_template_v=car_template_v, car_template_f=car_template_f,
     )
     fig = go.Figure(
         data=initial + static_traces,
         frames=[
             go.Frame(
                 name=f"f{i}",
-                data=_animation_dynamic_traces(f, traj, i, moving_tx_index, mesh_lookup),
+                data=_animation_dynamic_traces(
+                    f, traj, i, moving_tx_index, mesh_lookup,
+                    car_template_v=car_template_v, car_template_f=car_template_f,
+                ),
                 traces=dynamic_indices,
             )
             for i, f in enumerate(traj.frames)
@@ -627,14 +673,22 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
 
     fig.update_layout(
         height=560, margin=dict(l=0, r=0, t=10, b=80),
-        # Both layout-level *and* scene-level uirevision — defense in depth
-        # against plotly resetting the camera on data redraws.
-        uirevision="rt_anim",
+        # Layout-level uirevision is the supported way to keep ANY UI state
+        # across data updates. Use ONE constant string for this whole figure.
+        uirevision="rt_anim_constant",
         scene=dict(
             xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)",
             aspectmode="manual",
             aspectratio=dict(x=ratio[0], y=ratio[1], z=ratio[2]),
-            uirevision="rt_anim_3d",
+            # Explicit camera: gives uirevision something concrete to latch
+            # onto. Without this, plotly auto-fits per frame and the
+            # 'preserve UI state' contract has nothing to preserve.
+            camera=dict(
+                eye=dict(x=1.5, y=1.5, z=1.0),
+                center=dict(x=0, y=0, z=0),
+                up=dict(x=0, y=0, z=1),
+            ),
+            uirevision="rt_anim_constant",
         ),
         updatemenus=[{
             "type": "buttons", "showactive": False,
@@ -697,6 +751,39 @@ with tab_anim:
             key="rt_anim_frames",
             help="60 fps 재생이라 60 프레임 = 1 초. 더 많은 프레임은 path tracing 시간이 길어집니다.",
         )
+    with st.expander("Traffic demo · 개별 차량 시뮬레이션 (선택)", expanded=False):
+        st.caption(
+            "scene 의 기본 차량 mesh 와 별개로, low_poly_car 인스턴스를 N대 spawn 해서 "
+            "개별 속도로 같은 frame 동안 이동시킵니다. 양방향 두 차선 또는 단일 차선 패턴."
+        )
+        traffic_on = st.toggle(
+            "차량 트래픽 생성", value=False, key="rt_traffic_on",
+            help="켜면 spawn 된 차량들이 사이드바 시점·max-depth 와 함께 path tracing 에 들어갑니다.",
+        )
+        if traffic_on:
+            tcols = st.columns([1, 1, 1.2])
+            with tcols[0]:
+                traffic_n = st.slider(
+                    "차량 수", 2, 8, 4, 1, key="rt_traffic_n",
+                )
+            with tcols[1]:
+                traffic_pat = st.radio(
+                    "패턴", options=["two-way", "one-way"], horizontal=True,
+                    key="rt_traffic_pattern",
+                )
+            with tcols[2]:
+                traffic_span = st.select_slider(
+                    "거리 (m)", options=[40, 60, 80, 100, 120, 160], value=100,
+                    key="rt_traffic_span",
+                )
+            traffic_specs = traffic_pattern(
+                num_cars=int(traffic_n),
+                pattern=str(traffic_pat),
+                street_x_range=(-int(traffic_span) / 2, int(traffic_span) / 2),
+            )
+        else:
+            traffic_specs = []
+
     with st.expander("Moving scene objects (선택)", expanded=False):
         st.caption(
             "z_max < 5 m 인 낮은 scatter (자동차 등) 들만 후보로 노출합니다. "
@@ -765,6 +852,7 @@ with tab_anim:
                 other_tx_positions=other_tx,
                 moving_tx_index=int(moving_idx),
                 moving_objects=moving_specs if moving_specs else None,
+                cars=traffic_specs if traffic_specs else None,
                 num_frames=int(n_frames),
                 max_depth=int(max_depth),
                 frequency_hz=float(freq_hz),

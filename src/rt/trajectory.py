@@ -17,6 +17,7 @@ from typing import Optional, Sequence
 import numpy as np
 
 from src.rt.scenes import PathTraceResult, Position, list_scene_objects, trace_paths
+from src.rt.traffic import CarSpec, car_positions_at_frame
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,13 @@ def interp_positions(
 
 
 @dataclass(frozen=True)
+class CarTrace:
+    """Per-frame positions of one spawned car."""
+    name: str
+    positions: np.ndarray  # (num_frames, 3)
+
+
+@dataclass(frozen=True)
 class TrajectoryTrace:
     """Outcome of a multi-frame trajectory run."""
 
@@ -64,6 +72,7 @@ class TrajectoryTrace:
     moving_tx_index: int
     static_tx_positions: list[Position]
     moving_objects: list[MovingObjectTrace]
+    cars: list[CarTrace]
     frames: list[PathTraceResult]
 
     @property
@@ -88,6 +97,7 @@ def trace_trajectory(
     other_tx_positions: Sequence[Position] = (),
     moving_tx_index: int = 0,
     moving_objects: Optional[Sequence[MovingObject]] = None,
+    cars: Optional[Sequence[CarSpec]] = None,
     num_frames: int = 10,
     max_depth: int = 3,
     frequency_hz: float = 3.5e9,
@@ -135,6 +145,15 @@ def trace_trajectory(
                 positions=interp_positions(start, end, num_frames),
             ))
 
+    car_specs = list(cars) if cars else []
+    car_traces: list[CarTrace] = []
+    if car_specs:
+        for spec in car_specs:
+            car_traces.append(CarTrace(
+                name=spec.name,
+                positions=interp_positions(spec.start_position, spec.end_position, num_frames),
+            ))
+
     frames: list[PathTraceResult] = []
     for i, p in enumerate(positions):
         moving = tuple(float(c) for c in p)
@@ -142,9 +161,13 @@ def trace_trajectory(
         full_tx.insert(moving_tx_index, moving)
         overrides = {ot.name: tuple(float(c) for c in ot.positions[i])
                      for ot in obj_traces} if obj_traces else None
+        car_positions = (
+            car_positions_at_frame(car_specs, i, num_frames) if car_specs else None
+        )
         frames.append(trace_paths(
             scene_name, full_tx, rxs,
             object_overrides=overrides,
+            cars=car_positions,
             max_depth=max_depth,
             frequency_hz=frequency_hz,
         ))
@@ -155,5 +178,6 @@ def trace_trajectory(
         moving_tx_index=moving_tx_index,
         static_tx_positions=others,
         moving_objects=obj_traces,
+        cars=car_traces,
         frames=frames,
     )
