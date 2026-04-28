@@ -12,7 +12,7 @@ the result fans out into one ``LinkPaths`` per (Rx, Tx) pair.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Sequence, Tuple
+from typing import Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -121,11 +121,35 @@ def _normalise_positions(name: str, positions: Sequence[Position]) -> list[Posit
     return out
 
 
+def list_scene_objects(scene_name: str) -> list[tuple[str, Position]]:
+    """Return ``(name, current_position)`` for every object in ``scene_name``.
+
+    Useful for letting the page populate a 'pick something to move' dropdown
+    without forcing the caller to load Sionna manually.
+    """
+    scene_path = _resolve_scene_path(scene_name)
+    scn = load_scene(scene_path)
+    return [
+        (name, tuple(float(c) for c in np.asarray(obj.position).reshape(-1)))
+        for name, obj in scn.objects.items()
+    ]
+
+
+def _apply_object_overrides(scn, overrides: Mapping[str, Position]) -> None:
+    for name, new_pos in overrides.items():
+        if name not in scn.objects:
+            raise ValueError(
+                f"object {name!r} not in scene; available: {list(scn.objects)[:6]}…"
+            )
+        scn.objects[name].position = list(new_pos)
+
+
 def trace_paths(
     scene_name: str,
     tx_positions: Sequence[Position],
     rx_positions: Sequence[Position],
     *,
+    object_overrides: Optional[Mapping[str, Position]] = None,
     max_depth: int = 3,
     frequency_hz: float = 3.5e9,
 ) -> PathTraceResult:
@@ -135,6 +159,10 @@ def trace_paths(
         scene_name: one of :data:`AVAILABLE_SCENES`.
         tx_positions: one or more ``(x, y, z)`` Tx positions.
         rx_positions: one or more ``(x, y, z)`` Rx positions.
+        object_overrides: optional ``{scene_object_name: (x, y, z)}`` map; each
+            named object is moved before path tracing so 'what does the CIR
+            look like with this object somewhere else' demos work without
+            re-authoring the scene.
         max_depth: maximum number of bounces per path; >= 1.
         frequency_hz: carrier frequency the scene is configured at.
 
@@ -152,6 +180,9 @@ def trace_paths(
     scn.frequency = frequency_hz
     scn.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
     scn.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
+
+    if object_overrides:
+        _apply_object_overrides(scn, object_overrides)
 
     for i, pos in enumerate(txs):
         scn.add(Transmitter(f"tx_{i}", position=list(pos)))

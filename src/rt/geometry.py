@@ -9,12 +9,13 @@ the heavy drjit/Mitsuba context and render with ``plotly.Mesh3d``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Mapping, Optional
 
 import numpy as np
 
 from sionna.rt import load_scene
 
-from src.rt.scenes import _resolve_scene_path
+from src.rt.scenes import Position, _apply_object_overrides, _resolve_scene_path
 
 
 @dataclass(frozen=True)
@@ -35,10 +36,24 @@ class SceneMesh:
         return "building"
 
 
-def extract_scene_geometry(scene_name: str) -> list[SceneMesh]:
-    """Return one :class:`SceneMesh` per object in the named scene."""
+def extract_scene_geometry(
+    scene_name: str,
+    *,
+    object_overrides: Optional[Mapping[str, Position]] = None,
+) -> list[SceneMesh]:
+    """Return one :class:`SceneMesh` per object in the named scene.
+
+    Args:
+        object_overrides: optional ``{name: (x, y, z)}``. Sionna mutates the
+            mesh's vertex buffer when ``SceneObject.position`` is set, so
+            after the override the returned :class:`SceneMesh.vertices`
+            already reflect the moved object.
+    """
     scene_path = _resolve_scene_path(scene_name)
     scn = load_scene(scene_path)
+
+    if object_overrides:
+        _apply_object_overrides(scn, object_overrides)
 
     meshes: list[SceneMesh] = []
     for name, obj in scn.objects.items():

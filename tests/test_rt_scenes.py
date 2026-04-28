@@ -170,3 +170,50 @@ def test_multi_link_total_path_count_aggregates_correctly(has_cuda):
     )
     assert res.num_paths == sum(l.num_paths for l in res.links)
     assert res.num_paths > 0
+
+
+# ---------- object overrides ----------------------------------------------
+
+@pytest.mark.gpu
+def test_list_scene_objects_returns_named_positions(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    from src.rt.scenes import list_scene_objects
+    objs = list_scene_objects(CANYON)
+    assert len(objs) >= 2
+    names = [n for n, _ in objs]
+    assert "floor" in names
+    for name, pos in objs:
+        assert isinstance(name, str)
+        assert len(pos) == 3 and all(isinstance(c, float) for c in pos)
+
+
+@pytest.mark.gpu
+def test_object_override_propagates_into_path_tracing(has_cuda):
+    """Moving a big scatterer directly between Tx and Rx must change the
+    total received power — sanity that the override reaches the solver's
+    BVH (sionna's position setter calls ``scene_geometry_updated()``).
+    """
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    base = trace_paths(CANYON, [TX], [RX], max_depth=3).links[0]
+    # Drop building_6 right onto the Tx-Rx line of sight.
+    blocked = trace_paths(
+        CANYON, [TX], [RX], max_depth=3,
+        object_overrides={"building_6": (0.0, 0.1, 13.0)},
+    ).links[0]
+    base_total = float(base.cir_powers.sum())
+    blocked_total = float(blocked.cir_powers.sum())
+    assert base_total > 0 and blocked_total >= 0
+    assert not np.isclose(base_total, blocked_total, rtol=1e-3), (
+        f"override didn't reach the solver: {base_total} vs {blocked_total}"
+    )
+
+
+@pytest.mark.gpu
+def test_unknown_override_target_raises(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    with pytest.raises(ValueError, match="not in scene"):
+        trace_paths(CANYON, [TX], [RX],
+                    object_overrides={"phantom_object": (0, 0, 0)})
