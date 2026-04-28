@@ -16,7 +16,7 @@ import streamlit as st
 
 from src.rt.click import update_for_click
 from src.rt.coverage import compute_coverage
-from src.rt.geometry import extract_scene_geometry
+from src.rt.geometry import extract_scene_geometry, movable_objects
 from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths
 from src.rt.trajectory import MovingObject, trace_trajectory
 
@@ -116,6 +116,13 @@ def _scene_mesh(scene_name):
 def _scene_objects(scene_name):
     """``[(name, current_position), ...]`` for the named scene."""
     return list_scene_objects(scene_name)
+
+
+@st.cache_data(show_spinner=False)
+def _movable_objects(scene_name):
+    """``[(name, current_position), ...]`` of likely-movable objects only
+    (passes :func:`src.rt.geometry.movable_objects` heuristic)."""
+    return movable_objects(scene_name)
 
 
 # --- sidebar ---------------------------------------------------------------
@@ -602,18 +609,43 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
             for i, f in enumerate(traj.frames)
         ],
     )
+    # Compute a fixed aspect ratio from all static geometry once. With
+    # aspectmode='manual' plotly stops auto-recomputing the scene cube
+    # on every frame transition, which (combined with uirevision below)
+    # is what keeps the camera angle stable as you scrub frames.
+    all_v = [m["v"] for m in (buildings + floors)]
+    if all_v:
+        stacked = np.concatenate(all_v, axis=0)
+        spans = stacked.max(axis=0) - stacked.min(axis=0)
+        max_span = float(spans.max()) or 1.0
+        ratio = (spans / max_span).tolist()
+    else:
+        ratio = [1.0, 1.0, 1.0]
+
+    # Frame timing: ~60 fps for smooth playback during the lecture.
+    frame_ms = 17
+
     fig.update_layout(
         height=560, margin=dict(l=0, r=0, t=10, b=80),
+        # Both layout-level *and* scene-level uirevision — defense in depth
+        # against plotly resetting the camera on data redraws.
+        uirevision="rt_anim",
         scene=dict(
             xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)",
-            aspectmode="data", uirevision="rt_anim_3d",
+            aspectmode="manual",
+            aspectratio=dict(x=ratio[0], y=ratio[1], z=ratio[2]),
+            uirevision="rt_anim_3d",
         ),
         updatemenus=[{
             "type": "buttons", "showactive": False,
             "x": 0.05, "y": 0, "xanchor": "left", "yanchor": "top",
             "buttons": [
                 {"label": "▶ Play", "method": "animate",
-                 "args": [None, {"frame": {"duration": 500, "redraw": True}, "fromcurrent": True}]},
+                 "args": [None, {
+                     "frame": {"duration": frame_ms, "redraw": True},
+                     "transition": {"duration": 0},
+                     "fromcurrent": True,
+                 }]},
                 {"label": "⏸ Pause", "method": "animate",
                  "args": [[None], {"frame": {"duration": 0}, "mode": "immediate"}]},
             ],
@@ -621,9 +653,14 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
         sliders=[{
             "active": 0, "x": 0.18, "y": 0, "len": 0.78,
             "currentvalue": {"prefix": "frame "},
+            "transition": {"duration": 0},
             "steps": [
                 {"method": "animate", "label": str(i),
-                 "args": [[f"f{i}"], {"frame": {"duration": 0, "redraw": True}, "mode": "immediate"}]}
+                 "args": [[f"f{i}"], {
+                     "frame": {"duration": 0, "redraw": True},
+                     "transition": {"duration": 0},
+                     "mode": "immediate",
+                 }]}
                 for i in range(traj.num_frames)
             ],
         }],
@@ -656,50 +693,62 @@ with tab_anim:
         )
     with c4:
         n_frames = st.select_slider(
-            "Frames", options=[3, 5, 10, 15, 20], value=10, key="rt_anim_frames",
+            "Frames", options=[5, 10, 20, 30, 60, 120, 240], value=30,
+            key="rt_anim_frames",
+            help="60 fps 재생이라 60 프레임 = 1 초. 더 많은 프레임은 path tracing 시간이 길어집니다.",
         )
     with st.expander("Moving scene objects (선택)", expanded=False):
         st.caption(
-            "선택한 scene object 가 Tx 와 같은 frame 으로 함께 이동합니다. "
-            "벽이나 건물도 가능 — 'LOS 가 막히면 어떻게 되나' 류 시연용."
+            "z_max < 5 m 인 낮은 scatter (자동차 등) 들만 후보로 노출합니다. "
+            "선택한 object 들은 모두 같은 방향·거리로 함께 이동합니다."
         )
         try:
-            obj_pairs = _scene_objects(scene_name)
+            movable_pairs = _movable_objects(scene_name)
         except Exception as e:
-            obj_pairs = []
+            movable_pairs = []
             st.warning(f"scene object 를 불러오지 못했어요: {e}")
-        all_object_names = [name for name, _ in obj_pairs]
-        obj_lookup = dict(obj_pairs)
-        selected_names = st.multiselect(
-            "이동시킬 object",
-            options=all_object_names, default=[],
-            key="rt_anim_moving_objs",
-        )
+        movable_names = [name for name, _ in movable_pairs]
+        obj_lookup = dict(movable_pairs)
+
+        if not movable_names:
+            st.info("이 scene 에는 이동시킬 만한 낮은 object 가 없습니다.")
+            selected_names: list[str] = []
+            obj_dir = "+X"
+            obj_dist = 30
+        else:
+            # Scene-namespaced key so changing scene drops stale selections.
+            selected_names = st.multiselect(
+                "이동시킬 object",
+                options=movable_names, default=[],
+                key=f"rt_anim_moving_objs__{scene_name}",
+            )
+            ccol1, ccol2 = st.columns([2, 3])
+            with ccol1:
+                obj_dir = st.radio(
+                    "Direction",
+                    options=["+X", "-X", "+Y", "-Y"], horizontal=True,
+                    key="rt_anim_obj_dir",
+                )
+            with ccol2:
+                obj_dist = st.select_slider(
+                    "Distance (m)",
+                    options=[5, 10, 20, 30, 50, 100], value=30,
+                    key="rt_anim_obj_dist",
+                )
+
+        dir_vec = {
+            "+X": (obj_dist, 0.0, 0.0), "-X": (-obj_dist, 0.0, 0.0),
+            "+Y": (0.0, obj_dist, 0.0), "-Y": (0.0, -obj_dist, 0.0),
+        }[obj_dir]
         moving_specs: list[MovingObject] = []
         for name in selected_names:
             start_pos = obj_lookup.get(name, (0.0, 0.0, 0.0))
-            cols = st.columns(3)
-            with cols[0]:
-                ox = st.number_input(
-                    f"{name} End X",
-                    value=float(start_pos[0] + 30.0), step=1.0,
-                    key=f"rt_anim_obj_{name}_x",
-                )
-            with cols[1]:
-                oy = st.number_input(
-                    f"{name} End Y",
-                    value=float(start_pos[1]), step=1.0,
-                    key=f"rt_anim_obj_{name}_y",
-                )
-            with cols[2]:
-                oz = st.number_input(
-                    f"{name} End Z",
-                    value=float(start_pos[2]), step=0.5,
-                    key=f"rt_anim_obj_{name}_z",
-                )
-            moving_specs.append(MovingObject(
-                name=name, end_position=(float(ox), float(oy), float(oz)),
-            ))
+            end = (
+                float(start_pos[0]) + dir_vec[0],
+                float(start_pos[1]) + dir_vec[1],
+                float(start_pos[2]) + dir_vec[2],
+            )
+            moving_specs.append(MovingObject(name=name, end_position=end))
 
     run_anim = st.button(
         "▶ Run trajectory", type="primary", key="rt_anim_run", width="stretch",

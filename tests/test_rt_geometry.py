@@ -95,3 +95,32 @@ def test_unknown_override_target_raises(has_cuda):
             "simple_street_canyon",
             object_overrides={"phantom_object": (0, 0, 0)},
         )
+
+
+# ---------- movable heuristic ---------------------------------------------
+
+@pytest.mark.gpu
+def test_movable_excludes_floors_and_tall_and_unnamed_shapes(has_cuda):
+    """is_movable is False for: floor, tall buildings (z_max >= 5m), and
+    Sionna-auto-named (no-name-N) shapes — the position setter is broken
+    for those in Sionna 2.0.1, so the page can't actually move them."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    for m in extract_scene_geometry("simple_street_canyon_with_cars"):
+        if m.kind == "floor":
+            assert not m.is_movable, f"{m.name}: floor should not be movable"
+        if m.name.startswith("no-name-"):
+            assert not m.is_movable, f"{m.name}: anonymous shape should not be movable"
+        if float(m.vertices[:, 2].max()) >= 5.0:
+            assert not m.is_movable, f"{m.name}: tall (>=5m) should not be movable"
+
+
+@pytest.mark.gpu
+def test_canyon_scenes_have_no_movable_objects(has_cuda):
+    """Bundled canyon scenes are all named-but-tall + unnamed cars/scatterers
+    → empty movables list under the safety filter."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    from src.rt.geometry import movable_objects
+    assert movable_objects("simple_street_canyon") == []
+    assert movable_objects("simple_street_canyon_with_cars") == []

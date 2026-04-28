@@ -15,7 +15,18 @@ import numpy as np
 
 from sionna.rt import load_scene
 
-from src.rt.scenes import Position, _apply_object_overrides, _resolve_scene_path
+from src.rt.scenes import (
+    Position,
+    _apply_object_overrides,
+    _resolve_scene_path,
+)
+
+
+# Height threshold below which an object is treated as a low scatterer
+# (vehicles, sidewalk furniture) rather than a building. Tunable per scene
+# but 5 m is a reasonable default — taller than the highest car / van and
+# well below most building floors.
+MOVABLE_Z_MAX_M = 5.0
 
 
 @dataclass(frozen=True)
@@ -34,6 +45,41 @@ class SceneMesh:
         if self.vertices[:, 2].max() <= 0.05:
             return "floor"
         return "building"
+
+    @property
+    def is_movable(self) -> bool:
+        """Plausibly a low scatterer the user may animate alongside Tx.
+
+        Two filters:
+
+        - Height-based: floors are skipped, and anything taller than
+          :data:`MOVABLE_Z_MAX_M` is treated as a building.
+        - Sionna 2.0.1 limitation: ``SceneObject.position`` only writes
+          back to ``mi_scene_params`` for shapes whose Mitsuba mesh has an
+          explicit XML id. Auto-named shapes (``no-name-N``) lose the
+          mapping and the setter raises ``KeyError`` mid-trace, so we
+          drop them too.
+        """
+        if self.kind == "floor":
+            return False
+        if self.name.startswith("no-name-"):
+            return False
+        return float(self.vertices[:, 2].max()) < MOVABLE_Z_MAX_M
+
+
+def movable_objects(scene_name: str) -> list[tuple[str, Position]]:
+    """``[(name, current_position)]`` for every object that passes the
+    :attr:`SceneMesh.is_movable` heuristic — typically the cars / scatterers
+    in a scene, never the floor or tall buildings.
+    """
+    from src.rt.scenes import list_scene_objects  # local import: avoid cycle
+
+    positions = dict(list_scene_objects(scene_name))
+    return [
+        (m.name, positions[m.name])
+        for m in extract_scene_geometry(scene_name)
+        if m.is_movable and m.name in positions
+    ]
 
 
 def extract_scene_geometry(

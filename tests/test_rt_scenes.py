@@ -217,3 +217,5 @@ def test_unknown_override_target_raises(has_cuda):
     with pytest.raises(ValueError, match="not in scene"):
         trace_paths(CANYON, [TX], [RX],
                     object_overrides={"phantom_object": (0, 0, 0)})
+
+

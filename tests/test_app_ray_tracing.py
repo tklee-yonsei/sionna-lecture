@@ -95,38 +95,43 @@ def test_animation_run_button_produces_a_trajectory(has_cuda):
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
-    at.select_slider(key="rt_anim_frames").set_value(3).run(timeout=60)
+    at.select_slider(key="rt_anim_frames").set_value(5).run(timeout=60)
     at.button(key="rt_anim_run").click().run(timeout=120)
     assert not at.exception, at.exception
     assert "rt_anim_result" in at.session_state
     traj = at.session_state["rt_anim_result"]
-    assert traj.num_frames == 3
+    assert traj.num_frames == 5
     assert len(traj.moving_objects) == 0  # no scene objects animated by default
 
 
 @pytest.mark.gpu
-def test_animation_can_animate_a_scene_object_alongside_tx(has_cuda):
-    """Selecting a scene object in the Moving objects multiselect and
-    pressing Run produces a TrajectoryTrace with one MovingObjectTrace
-    whose start matches the object's scene position."""
+def test_movable_multiselect_only_appears_for_scenes_with_low_objects(has_cuda):
+    """Plain canyon ⇒ no movable objects ⇒ no multiselect rendered."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
-    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
-    # Pick an object known to exist in simple_street_canyon
-    at.multiselect(key="rt_anim_moving_objs").set_value(["building_6"]).run(timeout=60)
-    at.select_slider(key="rt_anim_frames").set_value(3).run(timeout=60)
-    at.button(key="rt_anim_run").click().run(timeout=120)
-    assert not at.exception, at.exception
 
-    traj = at.session_state["rt_anim_result"]
-    assert len(traj.moving_objects) == 1
-    ot = traj.moving_objects[0]
-    assert ot.name == "building_6"
-    assert ot.positions.shape == (3, 3)
-    # Start position came from the scene (≠ the user-typed end)
-    assert ot.start_position != ot.end_position
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    keys_present = {w.key for w in at.multiselect}
+    assert "rt_anim_moving_objs__simple_street_canyon" not in keys_present
+
+
+@pytest.mark.gpu
+def test_animation_no_movable_objects_in_canyon_scenes(has_cuda):
+    """Sionna 2.0.1's position setter only writes back through ``mi_scene_params``
+    for shapes with explicit XML ids, so the page's movable filter excludes
+    every ``no-name-N`` shape. In the bundled canyon scenes that leaves zero
+    movables — the multiselect simply doesn't render."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    at.selectbox(key="rt_scene").set_value("simple_street_canyon_with_cars").run(timeout=60)
+    keys_present = {w.key for w in at.multiselect}
+    assert "rt_anim_moving_objs__simple_street_canyon_with_cars" not in keys_present
 
 
 @pytest.mark.gpu
