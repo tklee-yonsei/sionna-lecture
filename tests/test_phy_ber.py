@@ -49,3 +49,24 @@ def test_higher_order_qam_curves_lie_above_qpsk(has_cuda):
     qam64 = ber_vs_ebno("64QAM", 2.0, 10.0, 5, bits_per_point=20_000).ber
     assert (qpsk <= qam16).all(), (qpsk, qam16)
     assert (qam16 <= qam64).all(), (qam16, qam64)
+
+
+# ---------- channel kwarg --------------------------------------------------
+
+@pytest.mark.gpu
+def test_sweep_records_channel_choice(has_cuda):
+    if not has_cuda:
+        pytest.skip("CUDA required")
+    res = ber_vs_ebno("QPSK", 0.0, 10.0, 4, bits_per_point=10_000, channel="rayleigh-flat")
+    assert res.channel == "rayleigh-flat"
+    assert res.ber.shape == res.ebno_db.shape == (4,)
+
+
+@pytest.mark.gpu
+def test_rayleigh_sweep_lies_uniformly_above_awgn_in_waterfall(has_cuda):
+    """At every Eb/N0 in the waterfall, Rayleigh BER > AWGN BER."""
+    if not has_cuda:
+        pytest.skip("CUDA required")
+    awgn = ber_vs_ebno("QPSK", 4.0, 12.0, 5, bits_per_point=50_000, channel="awgn").ber
+    rayl = ber_vs_ebno("QPSK", 4.0, 12.0, 5, bits_per_point=50_000, channel="rayleigh-flat").ber
+    assert (rayl > awgn).all(), list(zip(awgn, rayl))
