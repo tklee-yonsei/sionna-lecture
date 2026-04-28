@@ -120,8 +120,6 @@ def test_movable_multiselect_only_appears_for_scenes_with_low_objects(has_cuda):
 
 @pytest.mark.gpu
 def test_animation_traffic_demo_spawns_individual_cars(has_cuda):
-    """Toggling the Traffic demo and pressing Run produces a TrajectoryTrace
-    with one CarTrace per spawned car, each with its own per-frame positions."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     pytest.importorskip("streamlit")
@@ -129,21 +127,55 @@ def test_animation_traffic_demo_spawns_individual_cars(has_cuda):
 
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
     at.toggle(key="rt_traffic_on").set_value(True).run(timeout=60)
-    at.slider(key="rt_traffic_n").set_value(3).run(timeout=60)
+    at.slider(key="rt_traffic_n").set_value(4).run(timeout=60)
     at.select_slider(key="rt_anim_frames").set_value(5).run(timeout=60)
     at.button(key="rt_anim_run").click().run(timeout=180)
     assert not at.exception, at.exception
 
     traj = at.session_state["rt_anim_result"]
-    assert len(traj.cars) == 3
+    assert len(traj.cars) == 4
     for ct in traj.cars:
         assert ct.positions.shape == (5, 3)
-    # Each car should have a different total displacement (varying speeds)
     spans = [
         float(np.linalg.norm(ct.positions[-1] - ct.positions[0]))
         for ct in traj.cars
     ]
     assert len(set(round(s, 1) for s in spans)) > 1, spans
+
+
+@pytest.mark.gpu
+def test_animation_tx_static_keeps_tx_position_constant(has_cuda):
+    """When the 'Tx 정지' toggle is on, every frame's Tx position equals the
+    current sidebar Tx. Cars (or other dynamics) drive any per-frame change."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    at.toggle(key="rt_anim_tx_static").set_value(True).run(timeout=60)
+    at.select_slider(key="rt_anim_frames").set_value(5).run(timeout=60)
+    at.button(key="rt_anim_run").click().run(timeout=120)
+    assert not at.exception, at.exception
+
+    traj = at.session_state["rt_anim_result"]
+    first_tx = traj.frames[0].tx_positions[0]
+    last_tx = traj.frames[-1].tx_positions[0]
+    assert first_tx == pytest.approx(last_tx)
+
+
+@pytest.mark.gpu
+def test_animation_camera_preset_default_is_isometric(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    radio = at.radio(key="rt_anim_cam_preset")
+    assert "Top-down" in radio.options
+    assert "Isometric" in radio.options
+    assert radio.value == "Isometric"
 
 
 @pytest.mark.gpu

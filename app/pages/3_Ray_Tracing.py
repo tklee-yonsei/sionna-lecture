@@ -18,7 +18,9 @@ from src.rt.click import update_for_click
 from src.rt.coverage import compute_coverage
 from src.rt.geometry import extract_scene_geometry, movable_objects
 from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths
-from src.rt.traffic import CarSpec, traffic_pattern
+from src.rt.traffic import (
+    CarSpec, max_cars_for_road, traffic_pattern,
+)
 from src.rt.trajectory import MovingObject, trace_trajectory
 
 
@@ -560,7 +562,17 @@ def _animation_dynamic_traces(frame, traj, frame_idx, moving_tx_index, mesh_look
     return traces
 
 
-def _build_animation_figure(traj, moving_tx_index, scene_name):
+_CAM_PRESETS: dict[str, dict] = {
+    "Top-down": dict(eye=dict(x=0.0, y=0.0, z=2.5),
+                     up=dict(x=0, y=1, z=0)),
+    "Side":     dict(eye=dict(x=2.5, y=0.0, z=0.6),
+                     up=dict(x=0, y=0, z=1)),
+    "Isometric":dict(eye=dict(x=1.5, y=1.5, z=1.0),
+                     up=dict(x=0, y=0, z=1)),
+}
+
+
+def _build_animation_figure(traj, moving_tx_index, scene_name, cam_preset="Isometric"):
     rxs = traj.rx_positions
     static_tx = traj.static_tx_positions
     moving_names = {ot.name for ot in traj.moving_objects}
@@ -671,24 +683,23 @@ def _build_animation_figure(traj, moving_tx_index, scene_name):
     # Frame timing: ~60 fps for smooth playback during the lecture.
     frame_ms = 17
 
+    cam_cfg = _CAM_PRESETS.get(cam_preset, _CAM_PRESETS["Isometric"])
     fig.update_layout(
         height=560, margin=dict(l=0, r=0, t=10, b=80),
-        # Layout-level uirevision is the supported way to keep ANY UI state
-        # across data updates. Use ONE constant string for this whole figure.
-        uirevision="rt_anim_constant",
+        # uirevision flips with the camera preset so plotly *resets* the
+        # camera to the new preset when the user picks a different angle,
+        # but otherwise preserves whatever the user does interactively.
+        uirevision=f"rt_anim__{cam_preset}",
         scene=dict(
             xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)",
             aspectmode="manual",
             aspectratio=dict(x=ratio[0], y=ratio[1], z=ratio[2]),
-            # Explicit camera: gives uirevision something concrete to latch
-            # onto. Without this, plotly auto-fits per frame and the
-            # 'preserve UI state' contract has nothing to preserve.
             camera=dict(
-                eye=dict(x=1.5, y=1.5, z=1.0),
+                eye=cam_cfg["eye"],
                 center=dict(x=0, y=0, z=0),
-                up=dict(x=0, y=0, z=1),
+                up=cam_cfg["up"],
             ),
-            uirevision="rt_anim_constant",
+            uirevision=f"rt_anim_3d__{cam_preset}",
         ),
         updatemenus=[{
             "type": "buttons", "showactive": False,
@@ -727,23 +738,32 @@ with tab_anim:
     st.caption("이동할 Tx 인덱스를 정한 뒤 끝 위치와 frame 수를 결정 → ▶ 실행. "
                "선택된 Tx 만 움직이고 다른 Tx 와 모든 Rx 는 정지 상태입니다.")
 
+    tx_static = st.toggle(
+        "Tx 정지 (차량만 이동)",
+        value=False, key="rt_anim_tx_static",
+        help="켜면 Tx 는 사이드바 위치에 고정됩니다 — 트래픽 효과만 보고 싶을 때 유용.",
+    )
     moving_idx = st.selectbox(
         "Moving Tx", range(st.session_state["rt_num_tx"]),
         format_func=lambda i: f"Tx {i}", key="rt_anim_moving",
+        disabled=tx_static,
     )
     start = tx_positions[moving_idx]
     c1, c2, c3, c4 = st.columns(4)
     with c1:
         end_x = st.number_input(
             "End X", value=float(start[0] + 30.0), step=1.0, key="rt_anim_end_x",
+            disabled=tx_static,
         )
     with c2:
         end_y = st.number_input(
             "End Y", value=float(start[1]), step=1.0, key="rt_anim_end_y",
+            disabled=tx_static,
         )
     with c3:
         end_z = st.number_input(
             "End Z", value=float(start[2]), step=0.5, key="rt_anim_end_z",
+            disabled=tx_static,
         )
     with c4:
         n_frames = st.select_slider(
@@ -751,35 +771,64 @@ with tab_anim:
             key="rt_anim_frames",
             help="60 fps 재생이라 60 프레임 = 1 초. 더 많은 프레임은 path tracing 시간이 길어집니다.",
         )
+
+    cam_preset = st.radio(
+        "Camera preset",
+        options=["Top-down", "Side", "Isometric"],
+        index=2, horizontal=True, key="rt_anim_cam_preset",
+        help="plotly 의 frame 전환 시 시점이 reset 되는 한계 때문에 preset 으로 고정합니다.",
+    )
     with st.expander("Traffic demo · 개별 차량 시뮬레이션 (선택)", expanded=False):
         st.caption(
-            "scene 의 기본 차량 mesh 와 별개로, low_poly_car 인스턴스를 N대 spawn 해서 "
-            "개별 속도로 같은 frame 동안 이동시킵니다. 양방향 두 차선 또는 단일 차선 패턴."
+            "low_poly_car 인스턴스를 N대 spawn 해서 다차선·다속도로 이동시킵니다. "
+            "도로가 길어지면 자동으로 차선 수가 늘어 차량이 겹치지 않습니다 (~5 m 차길이 + ~8 m 간격)."
         )
         traffic_on = st.toggle(
             "차량 트래픽 생성", value=False, key="rt_traffic_on",
-            help="켜면 spawn 된 차량들이 사이드바 시점·max-depth 와 함께 path tracing 에 들어갑니다.",
+            help="켜면 spawn 된 차량들이 path tracing 에 모두 들어갑니다 (시간 비례).",
         )
         if traffic_on:
-            tcols = st.columns([1, 1, 1.2])
-            with tcols[0]:
-                traffic_n = st.slider(
-                    "차량 수", 2, 8, 4, 1, key="rt_traffic_n",
-                )
-            with tcols[1]:
+            trow1 = st.columns([1.2, 1])
+            with trow1[0]:
                 traffic_pat = st.radio(
                     "패턴", options=["two-way", "one-way"], horizontal=True,
                     key="rt_traffic_pattern",
                 )
-            with tcols[2]:
+            with trow1[1]:
                 traffic_span = st.select_slider(
-                    "거리 (m)", options=[40, 60, 80, 100, 120, 160], value=100,
-                    key="rt_traffic_span",
+                    "도로 길이 (m)",
+                    options=[40, 60, 100, 160, 240, 400, 800],
+                    value=100, key="rt_traffic_span",
                 )
+            max_n = max_cars_for_road(float(traffic_span))
+            max_n = min(max_n, 200)
+            traffic_n = st.slider(
+                "차량 수",
+                min_value=2, max_value=max(max_n, 4),
+                value=min(max_n, 8), step=1, key="rt_traffic_n",
+                help=f"이 도로 길이에서 충돌없이 배치 가능한 최대치는 ~{max_n} 대.",
+            )
+            trow2 = st.columns(2)
+            with trow2[0]:
+                traffic_speed_lo = st.slider(
+                    "최저 속도 (m/궤적)", 5, 100, 15, 5, key="rt_traffic_speed_lo",
+                )
+            with trow2[1]:
+                traffic_speed_hi = st.slider(
+                    "최고 속도 (m/궤적)", 10, 200, 60, 5, key="rt_traffic_speed_hi",
+                )
+            if traffic_speed_hi <= traffic_speed_lo:
+                traffic_speed_hi = traffic_speed_lo + 5
             traffic_specs = traffic_pattern(
                 num_cars=int(traffic_n),
                 pattern=str(traffic_pat),
                 street_x_range=(-int(traffic_span) / 2, int(traffic_span) / 2),
+                speed_range_ms=(float(traffic_speed_lo), float(traffic_speed_hi)),
+                seed=0,
+            )
+            st.caption(
+                f"📦 spawn 예정: {len(traffic_specs)} 대 · "
+                f"속도 범위 {traffic_speed_lo}~{traffic_speed_hi} m/궤적"
             )
         else:
             traffic_specs = []
@@ -843,11 +892,17 @@ with tab_anim:
 
     if run_anim:
         other_tx = [p for i, p in enumerate(tx_positions) if i != moving_idx]
+        if tx_static:
+            tx_start_p = tuple(start)
+            tx_end_p = tuple(start)
+        else:
+            tx_start_p = tuple(start)
+            tx_end_p = (float(end_x), float(end_y), float(end_z))
         with st.spinner(f"Tracing {int(n_frames)} keyframes…"):
             traj = trace_trajectory(
                 scene_name,
-                tx_start=tuple(start),
-                tx_end=(float(end_x), float(end_y), float(end_z)),
+                tx_start=tx_start_p,
+                tx_end=tx_end_p,
                 rx_positions=rx_positions,
                 other_tx_positions=other_tx,
                 moving_tx_index=int(moving_idx),
@@ -869,7 +924,12 @@ with tab_anim:
         st.warning("현재 scene 이 저장된 trajectory 의 scene 과 달라요. 다시 ▶ Run trajectory 를 눌러주세요.")
     else:
         st.plotly_chart(
-            _build_animation_figure(saved, st.session_state.get("rt_anim_moving_idx", 0), scene_name),
+            _build_animation_figure(
+                saved,
+                st.session_state.get("rt_anim_moving_idx", 0),
+                scene_name,
+                cam_preset=st.session_state.get("rt_anim_cam_preset", "Isometric"),
+            ),
             width="stretch", key="rt_anim_chart",
         )
         c1, c2, c3 = st.columns(3)
