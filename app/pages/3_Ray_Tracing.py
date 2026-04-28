@@ -16,6 +16,7 @@ from src.rt.click import update_for_click
 from src.rt.coverage import compute_coverage
 from src.rt.geometry import extract_scene_geometry
 from src.rt.scenes import AVAILABLE_SCENES, trace_paths
+from src.rt.trajectory import trace_trajectory
 
 
 st.set_page_config(page_title="Ray Tracing | Sionna Lecture", page_icon="🏙️", layout="wide")
@@ -114,10 +115,11 @@ freq_hz = freq_ghz * 1e9
 
 # --- tabs ------------------------------------------------------------------
 
-tab_paths, tab_cov, tab_cir = st.tabs([
+tab_paths, tab_cov, tab_cir, tab_anim = st.tabs([
     "🌐 3D Paths",
     "🗺️ Coverage Map",
     "📈 CIR",
+    "🎬 Animation",
 ])
 
 paths_res = _trace(scene_name, tx_pos, rx_pos, max_depth, freq_hz)
@@ -357,3 +359,161 @@ with tab_cir:
                 "interactions": paths_res.polyline_valid_lengths - 2,
             }).sort_values("delay (ns)").reset_index(drop=True)
             st.dataframe(df, width="stretch")
+
+
+# ============================================================== Animation
+
+def _animation_dynamic_traces(frame, scene_name):
+    """Per-frame traces (paths combined into one Scatter3d, plus Tx marker)."""
+    if frame.num_paths > 0:
+        sep = np.full((1, 3), np.nan)
+        blocks = [np.vstack([path, sep]) for path in frame.polylines]
+        xyz = np.concatenate(blocks, axis=0)
+    else:
+        xyz = np.full((0, 3), np.nan)
+    return [
+        go.Scatter3d(
+            x=xyz[:, 0], y=xyz[:, 1], z=xyz[:, 2],
+            mode="lines",
+            line=dict(color="#0072B2", width=2),
+            name="paths", hoverinfo="skip", showlegend=False,
+        ),
+        go.Scatter3d(
+            x=[frame.tx_position[0]],
+            y=[frame.tx_position[1]],
+            z=[frame.tx_position[2]],
+            mode="markers+text",
+            marker=dict(size=8, color="#ff8800", symbol="diamond"),
+            text=["Tx"], textposition="top center",
+            name="Tx", showlegend=False,
+        ),
+    ]
+
+
+def _build_animation_figure(traj, scene_name):
+    buildings, floors = _scene_mesh(scene_name)
+    rx = traj.rx_position
+
+    # Static traces — buildings + floor + Tx-path polyline + Rx marker.
+    static_traces = []
+    for m in floors:
+        v, f = m["v"], m["f"]
+        static_traces.append(go.Mesh3d(
+            x=v[:, 0], y=v[:, 1], z=v[:, 2],
+            i=f[:, 0], j=f[:, 1], k=f[:, 2],
+            color="#cccccc", opacity=0.25, flatshading=True,
+            showlegend=False, hoverinfo="skip",
+        ))
+    for m in buildings:
+        v, f = m["v"], m["f"]
+        static_traces.append(go.Mesh3d(
+            x=v[:, 0], y=v[:, 1], z=v[:, 2],
+            i=f[:, 0], j=f[:, 1], k=f[:, 2],
+            color="#9aa6b8", opacity=0.30, flatshading=True,
+            showlegend=False, hoverinfo="skip",
+        ))
+    txp = traj.tx_path
+    static_traces.append(go.Scatter3d(
+        x=txp[:, 0], y=txp[:, 1], z=txp[:, 2],
+        mode="lines", line=dict(color="#ff8800", dash="dot", width=2),
+        name="Tx trajectory", hoverinfo="skip",
+    ))
+    static_traces.append(go.Scatter3d(
+        x=[rx[0]], y=[rx[1]], z=[rx[2]],
+        mode="markers+text",
+        marker=dict(size=8, color="#00aaff", symbol="square"),
+        text=["Rx"], textposition="top center",
+        name="Rx",
+    ))
+
+    initial = _animation_dynamic_traces(traj.frames[0], scene_name)
+    fig = go.Figure(
+        data=initial + static_traces,
+        frames=[
+            go.Frame(
+                name=f"f{i}",
+                data=_animation_dynamic_traces(f, scene_name),
+                traces=[0, 1],  # update only the dynamic two
+            )
+            for i, f in enumerate(traj.frames)
+        ],
+    )
+    fig.update_layout(
+        height=560,
+        margin=dict(l=0, r=0, t=10, b=80),
+        scene=dict(xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)", aspectmode="data"),
+        updatemenus=[{
+            "type": "buttons",
+            "showactive": False,
+            "x": 0.05, "y": 0,
+            "xanchor": "left", "yanchor": "top",
+            "buttons": [
+                {"label": "▶ Play", "method": "animate",
+                 "args": [None, {"frame": {"duration": 500, "redraw": True}, "fromcurrent": True}]},
+                {"label": "⏸ Pause", "method": "animate",
+                 "args": [[None], {"frame": {"duration": 0}, "mode": "immediate"}]},
+            ],
+        }],
+        sliders=[{
+            "active": 0,
+            "x": 0.18, "y": 0, "len": 0.78,
+            "currentvalue": {"prefix": "frame "},
+            "steps": [
+                {"method": "animate", "label": str(i),
+                 "args": [[f"f{i}"], {"frame": {"duration": 0, "redraw": True}, "mode": "immediate"}]}
+                for i in range(traj.num_frames)
+            ],
+        }],
+    )
+    return fig
+
+
+with tab_anim:
+    st.subheader("Tx 이동 시나리오")
+    st.caption("시작 위치 = 사이드바의 현재 Tx. 끝 위치와 프레임 수를 정한 뒤 ▶ 실행.")
+
+    c1, c2, c3, c4 = st.columns(4)
+    with c1:
+        end_x = st.number_input("End X", value=float(tx_pos[0] + 30.0), step=1.0, key="rt_anim_end_x")
+    with c2:
+        end_y = st.number_input("End Y", value=float(tx_pos[1]), step=1.0, key="rt_anim_end_y")
+    with c3:
+        end_z = st.number_input("End Z", value=float(tx_pos[2]), step=0.5, key="rt_anim_end_z")
+    with c4:
+        n_frames = st.select_slider(
+            "Frames", options=[3, 5, 10, 15, 20], value=10, key="rt_anim_frames",
+        )
+    run_anim = st.button(
+        "▶ Run trajectory", type="primary", key="rt_anim_run", width="stretch",
+    )
+
+    if run_anim:
+        with st.spinner(f"Tracing {int(n_frames)} keyframes…"):
+            traj = trace_trajectory(
+                scene_name,
+                tx_start=tuple(tx_pos),
+                tx_end=(float(end_x), float(end_y), float(end_z)),
+                rx_position=tuple(rx_pos),
+                num_frames=int(n_frames),
+                max_depth=int(max_depth),
+                frequency_hz=float(freq_hz),
+            )
+        st.session_state["rt_anim_result"] = traj
+        st.session_state["rt_anim_scene"] = scene_name
+
+    saved = st.session_state.get("rt_anim_result")
+    saved_scene = st.session_state.get("rt_anim_scene")
+    if saved is None:
+        st.info("끝 위치와 frame 수를 정한 뒤 **▶ Run trajectory** 를 누르면 애니메이션이 만들어집니다.")
+    elif saved_scene != scene_name:
+        st.warning("현재 scene 이 저장된 trajectory 의 scene 과 달라요. 다시 ▶ Run trajectory 를 눌러주세요.")
+    else:
+        st.plotly_chart(
+            _build_animation_figure(saved, scene_name),
+            width="stretch", key="rt_anim_chart",
+        )
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Frames", saved.num_frames)
+        c2.metric("Path range", f"{min(f.num_paths for f in saved.frames)} → {max(f.num_paths for f in saved.frames)}")
+        c3.metric("Tx travel",
+                  f"{np.linalg.norm(saved.tx_path[-1] - saved.tx_path[0]):.1f} m")

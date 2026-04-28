@@ -26,7 +26,7 @@ def test_ray_tracing_page_runs_without_exception(has_cuda):
 
 
 @pytest.mark.gpu
-def test_ray_tracing_page_renders_three_tabs(has_cuda):
+def test_ray_tracing_page_renders_four_tabs(has_cuda):
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     pytest.importorskip("streamlit")
@@ -37,6 +37,7 @@ def test_ray_tracing_page_renders_three_tabs(has_cuda):
     assert "path" in labels
     assert "coverage" in labels
     assert "cir" in labels
+    assert "animation" in labels
 
 
 @pytest.mark.gpu
@@ -79,6 +80,27 @@ def test_click_target_radio_defaults_to_tx_and_toggles_to_rx(has_cuda):
     radio.set_value("Rx").run(timeout=60)
     assert not at.exception, at.exception
     assert at.session_state["rt_click_target"] == "Rx"
+
+
+@pytest.mark.gpu
+def test_animation_run_button_produces_a_trajectory(has_cuda):
+    """Setting Frames=3 and clicking Run must populate session state with a
+    TrajectoryTrace and not raise. 3 frames keeps the test fast (~2s)."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    at.select_slider(key="rt_anim_frames").set_value(3).run(timeout=60)
+    at.button(key="rt_anim_run").click().run(timeout=120)
+    assert not at.exception, at.exception
+
+    assert "rt_anim_result" in at.session_state, "Run trajectory did not store a result"
+    traj = at.session_state["rt_anim_result"]
+    assert traj.num_frames == 3
+    # Each frame should have actually run the path solver
+    assert all(f.num_paths >= 0 for f in traj.frames)
 
 
 @pytest.mark.gpu
