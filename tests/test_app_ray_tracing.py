@@ -118,20 +118,35 @@ def test_movable_multiselect_only_appears_for_scenes_with_low_objects(has_cuda):
 
 
 @pytest.mark.gpu
-def test_animation_no_movable_objects_in_canyon_scenes(has_cuda):
-    """Sionna 2.0.1's position setter only writes back through ``mi_scene_params``
-    for shapes with explicit XML ids, so the page's movable filter excludes
-    every ``no-name-N`` shape. In the bundled canyon scenes that leaves zero
-    movables — the multiselect simply doesn't render."""
+def test_animation_can_animate_a_low_object_alongside_tx(has_cuda):
+    """Switch to the cars scene, pick the (anonymous) low scatterer, run
+    a short trajectory, and verify the resulting TrajectoryTrace holds
+    one MovingObjectTrace whose start position matches the scene file."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     pytest.importorskip("streamlit")
+    from src.rt.geometry import movable_objects
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
     at.selectbox(key="rt_scene").set_value("simple_street_canyon_with_cars").run(timeout=60)
-    keys_present = {w.key for w in at.multiselect}
-    assert "rt_anim_moving_objs__simple_street_canyon_with_cars" not in keys_present
+
+    movables = movable_objects("simple_street_canyon_with_cars")
+    assert movables, "scene unexpectedly has no movables"
+    target_name, _ = movables[0]
+
+    multiselect_key = "rt_anim_moving_objs__simple_street_canyon_with_cars"
+    at.multiselect(key=multiselect_key).set_value([target_name]).run(timeout=60)
+    at.select_slider(key="rt_anim_frames").set_value(5).run(timeout=60)
+    at.button(key="rt_anim_run").click().run(timeout=120)
+    assert not at.exception, at.exception
+
+    traj = at.session_state["rt_anim_result"]
+    assert len(traj.moving_objects) == 1
+    ot = traj.moving_objects[0]
+    assert ot.name == target_name
+    assert ot.positions.shape == (5, 3)
+    assert ot.start_position != ot.end_position
 
 
 @pytest.mark.gpu

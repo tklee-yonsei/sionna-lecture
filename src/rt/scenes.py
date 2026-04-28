@@ -16,10 +16,13 @@ from typing import Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+import drjit as dr
+import mitsuba as mi
 from sionna.rt import (
     PathSolver,
     PlanarArray,
     Receiver,
+    SceneObject,
     Transmitter,
     load_scene,
     scene as scene_module,
@@ -121,6 +124,20 @@ def _normalise_positions(name: str, positions: Sequence[Position]) -> list[Posit
     return out
 
 
+def _load_scene_stable(scene_path: str):
+    """Load ``scene_path`` with deterministic ``no-name-N`` suffixes.
+
+    Sionna's :class:`SceneObject` keeps a module-global ``NO_NAME_COUNTER``
+    that increments every time an unnamed Mitsuba shape is wrapped. Without
+    a reset, two ``load_scene`` calls assign different ``no-name-3`` /
+    ``no-name-4`` suffixes to the *same* physical mesh, which breaks any
+    'remember this object name and move it later' workflow. Resetting the
+    counter to 0 before each load gives a stable name → mesh mapping.
+    """
+    SceneObject.NO_NAME_COUNTER = 0
+    return load_scene(scene_path)
+
+
 def list_scene_objects(scene_name: str) -> list[tuple[str, Position]]:
     """Return ``(name, current_position)`` for every object in ``scene_name``.
 
@@ -128,20 +145,82 @@ def list_scene_objects(scene_name: str) -> list[tuple[str, Position]]:
     without forcing the caller to load Sionna manually.
     """
     scene_path = _resolve_scene_path(scene_name)
-    scn = load_scene(scene_path)
+    scn = _load_scene_stable(scene_path)
     return [
         (name, tuple(float(c) for c in np.asarray(obj.position).reshape(-1)))
         for name, obj in scn.objects.items()
     ]
 
 
+def _build_vp_key_map(scn) -> dict[str, str]:
+    """Map each ``SceneObject.name`` to its matching ``mi_scene_params``
+    ``<id>.vertex_positions`` key by *vertex-buffer content* match.
+
+    Sionna 2.0.1's :class:`SceneObject.position` setter assumes
+    ``self._mi_mesh.id() + '.vertex_positions'`` is a key in
+    ``scene.mi_scene_params`` — true for shapes with explicit XML ids
+    (``mesh-floor``) but **false** for auto-generated shapes (parameter
+    keys come out as ``object_<python_addr>.vertex_positions``). To move
+    those shapes we have to find the right key ourselves.
+
+    Match strategy: for each scene object, snapshot the vertex buffer
+    Sionna already exposes (``obj._mi_mesh.vertex_positions_buffer()``)
+    and compare it against every ``*.vertex_positions`` entry in
+    ``mi_scene_params``. Buffers are tiny — under 100 vertices for the
+    canyon scenes — so a direct ``np.allclose`` is fine.
+    """
+    params = scn.mi_scene_params
+    vp_keys = [k for k in params.keys() if k.endswith(".vertex_positions")]
+    out: dict[str, str] = {}
+    for name, obj in scn.objects.items():
+        obj_buf = np.asarray(obj._mi_mesh.vertex_positions_buffer())
+        for vp_key in vp_keys:
+            param_buf = np.asarray(params[vp_key])
+            if obj_buf.shape == param_buf.shape and np.allclose(
+                obj_buf, param_buf, atol=1e-3
+            ):
+                out[name] = vp_key
+                break
+    return out
+
+
+def _set_object_position(scn, vp_key: str, obj, new_pos: Position) -> None:
+    """Translate ``obj`` so its centre lands at ``new_pos``.
+
+    Bypasses Sionna's broken-for-anonymous-shapes setter by writing the
+    translated vertex buffer directly through ``mi_scene_params``.
+    """
+    cur = np.asarray(obj.position).reshape(-1)
+    dx = float(new_pos[0]) - float(cur[0])
+    dy = float(new_pos[1]) - float(cur[1])
+    dz = float(new_pos[2]) - float(cur[2])
+
+    params = scn.mi_scene_params
+    verts = dr.unravel(mi.Point3f, params[vp_key])
+    verts.x += dx
+    verts.y += dy
+    verts.z += dz
+    params[vp_key] = dr.ravel(verts)
+    params.update()
+    scn.scene_geometry_updated()
+
+
 def _apply_object_overrides(scn, overrides: Mapping[str, Position]) -> None:
+    if not overrides:
+        return
+    name_to_vp_key = _build_vp_key_map(scn)
     for name, new_pos in overrides.items():
         if name not in scn.objects:
             raise ValueError(
                 f"object {name!r} not in scene; available: {list(scn.objects)[:6]}…"
             )
-        scn.objects[name].position = list(new_pos)
+        vp_key = name_to_vp_key.get(name)
+        if vp_key is None:
+            raise RuntimeError(
+                f"could not resolve mi_scene_params key for {name!r}; "
+                f"vertex-buffer match failed"
+            )
+        _set_object_position(scn, vp_key, scn.objects[name], new_pos)
 
 
 def trace_paths(
@@ -176,7 +255,7 @@ def trace_paths(
     rxs = _normalise_positions("rx_positions", rx_positions)
 
     scene_path = _resolve_scene_path(scene_name)
-    scn = load_scene(scene_path)
+    scn = _load_scene_stable(scene_path)
     scn.frequency = frequency_hz
     scn.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
     scn.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")

@@ -219,3 +219,36 @@ def test_unknown_override_target_raises(has_cuda):
                     object_overrides={"phantom_object": (0, 0, 0)})
 
 
+@pytest.mark.gpu
+def test_override_works_on_anonymous_shape_via_vp_key_match(has_cuda):
+    """Sionna 2.0.1's built-in setter is broken for ``no-name-N`` shapes;
+    the in-house vertex-buffer-match override path makes them movable.
+    Drop the canyon's car mesh onto the LOS line and the link's total
+    received power should change vs. the baseline."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    cars_scene = "simple_street_canyon_with_cars"
+    base_tx = (-25.0, 0.1, 25.0)
+    base_rx = (25.0, 0.1, 1.5)
+
+    base = trace_paths(cars_scene, [base_tx], [base_rx], max_depth=3).links[0]
+
+    # The low scatterer in this scene is the only object with z_max < 5 m.
+    from src.rt.geometry import movable_objects
+    target_name, _ = movable_objects(cars_scene)[0]
+
+    moved = trace_paths(
+        cars_scene, [base_tx], [base_rx], max_depth=3,
+        object_overrides={target_name: (0.0, 0.1, 13.0)},  # parked on LOS
+    ).links[0]
+
+    base_total = float(base.cir_powers.sum())
+    moved_total = float(moved.cir_powers.sum())
+    assert base_total > 0 and moved_total >= 0
+    rel_diff = abs(base_total - moved_total) / max(base_total, moved_total)
+    assert rel_diff > 0.05, (
+        f"override on anonymous shape didn't reach the solver: "
+        f"{base_total} vs {moved_total} (rel diff {rel_diff:.2%})"
+    )
+
+

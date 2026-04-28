@@ -13,11 +13,10 @@ from typing import Mapping, Optional
 
 import numpy as np
 
-from sionna.rt import load_scene
-
 from src.rt.scenes import (
     Position,
     _apply_object_overrides,
+    _load_scene_stable,
     _resolve_scene_path,
 )
 
@@ -50,19 +49,14 @@ class SceneMesh:
     def is_movable(self) -> bool:
         """Plausibly a low scatterer the user may animate alongside Tx.
 
-        Two filters:
-
-        - Height-based: floors are skipped, and anything taller than
-          :data:`MOVABLE_Z_MAX_M` is treated as a building.
-        - Sionna 2.0.1 limitation: ``SceneObject.position`` only writes
-          back to ``mi_scene_params`` for shapes whose Mitsuba mesh has an
-          explicit XML id. Auto-named shapes (``no-name-N``) lose the
-          mapping and the setter raises ``KeyError`` mid-trace, so we
-          drop them too.
+        Floors are skipped, and anything taller than
+        :data:`MOVABLE_Z_MAX_M` is treated as a building. Auto-named
+        ``no-name-N`` shapes used to be filtered out here because Sionna's
+        position setter doesn't work for them, but we now move those
+        shapes via a vertex-buffer-content bypass in
+        :func:`src.rt.scenes._apply_object_overrides`, so they're back in.
         """
         if self.kind == "floor":
-            return False
-        if self.name.startswith("no-name-"):
             return False
         return float(self.vertices[:, 2].max()) < MOVABLE_Z_MAX_M
 
@@ -96,7 +90,7 @@ def extract_scene_geometry(
             already reflect the moved object.
     """
     scene_path = _resolve_scene_path(scene_name)
-    scn = load_scene(scene_path)
+    scn = _load_scene_stable(scene_path)
 
     if object_overrides:
         _apply_object_overrides(scn, object_overrides)
