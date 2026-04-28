@@ -58,3 +58,40 @@ def test_building_meshes_have_nonzero_height(has_cuda):
 def test_unknown_scene_rejected():
     with pytest.raises(ValueError, match="unknown scene"):
         extract_scene_geometry("atlantis")
+
+
+@pytest.mark.gpu
+def test_object_override_shifts_the_returned_mesh(has_cuda):
+    """When an override moves a building, every vertex of that object
+    shifts by exactly the override delta. Other objects untouched."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    from src.rt.scenes import list_scene_objects
+    orig = dict(list_scene_objects("simple_street_canyon"))
+
+    base = {m.name: m for m in extract_scene_geometry("simple_street_canyon")}
+    delta = np.array([20.0, 0.0, 0.0])
+    target_pos = tuple((np.asarray(orig["building_2"]) + delta).tolist())
+
+    moved = {m.name: m for m in extract_scene_geometry(
+        "simple_street_canyon",
+        object_overrides={"building_2": target_pos},
+    )}
+    np.testing.assert_allclose(
+        moved["building_2"].vertices - base["building_2"].vertices,
+        np.broadcast_to(delta, base["building_2"].vertices.shape),
+        atol=1e-3,
+    )
+    # Other objects are untouched
+    np.testing.assert_allclose(moved["floor"].vertices, base["floor"].vertices)
+
+
+@pytest.mark.gpu
+def test_unknown_override_target_raises(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    with pytest.raises(ValueError, match="not in scene"):
+        extract_scene_geometry(
+            "simple_street_canyon",
+            object_overrides={"phantom_object": (0, 0, 0)},
+        )
