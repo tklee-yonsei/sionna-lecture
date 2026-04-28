@@ -15,9 +15,10 @@ import numpy as np
 import torch
 
 from sionna.phy import config as sionna_config
-from sionna.phy.channel import AWGN
 from sionna.phy.mapping import BinarySource, Demapper, Mapper
 from sionna.phy.utils import compute_ber, ebnodb2no, hard_decisions
+
+from src.phy.channels import AVAILABLE_CHANNELS, apply_channel
 
 
 SUPPORTED_MODULATIONS: dict[str, int] = {
@@ -34,9 +35,10 @@ class LinkResult:
 
     modulation: str
     ebno_db: float
+    channel: str
     num_bits: int
     ber: float
-    rx_symbols: np.ndarray  # complex64, 1-D — sample slice for plotting
+    rx_symbols: np.ndarray  # complex64, 1-D — sample slice for plotting (un-equalized)
     tx_symbols: np.ndarray  # complex64, 1-D — same length as rx_symbols
 
 
@@ -55,27 +57,36 @@ def _seed(seed: Optional[int]) -> None:
     sionna_config.seed = seed
 
 
-def simulate_awgn(
+def simulate_link(
     modulation: str,
     ebno_db: float,
     num_bits: int = 100_000,
     *,
+    channel: str = "awgn",
     seed: Optional[int] = 0,
     sample_count: int = 2000,
 ) -> LinkResult:
-    """Run Mapper -> AWGN -> Demapper for ``modulation`` at ``ebno_db``.
+    """Run Mapper → ``channel`` → (equalize) → Demapper.
 
     Args:
         modulation: one of :data:`SUPPORTED_MODULATIONS`.
         ebno_db: Eb/N0 in dB.
         num_bits: target bit count (rounded down to a whole number of symbols).
-        seed: ``torch.manual_seed`` for reproducibility; ``None`` to skip.
-        sample_count: how many rx symbols to keep for plotting.
+        channel: one of :data:`~src.phy.channels.AVAILABLE_CHANNELS`. AWGN
+            is the textbook baseline; ``rayleigh-flat`` adds SISO flat
+            block fading + ZF equalization.
+        seed: seed for every RNG that touches the chain. ``None`` to skip.
+        sample_count: number of rx symbols to keep on the result for plotting.
     """
     if modulation not in SUPPORTED_MODULATIONS:
         raise ValueError(
             f"unsupported modulation {modulation!r}; "
             f"choose from {list(SUPPORTED_MODULATIONS)}"
+        )
+    if channel not in AVAILABLE_CHANNELS:
+        raise ValueError(
+            f"unsupported channel {channel!r}; "
+            f"choose from {list(AVAILABLE_CHANNELS)}"
         )
 
     _seed(seed)
@@ -86,28 +97,43 @@ def simulate_awgn(
 
     source = BinarySource()
     mapper = Mapper("qam", num_bits_per_symbol)
-    awgn = AWGN()
     demapper = Demapper("app", "qam", num_bits_per_symbol)
 
     bits = source([1, bits_total])
     x = mapper(bits)
 
     no = ebnodb2no(torch.tensor(float(ebno_db)), num_bits_per_symbol, coderate=1.0)
-    y = awgn(x, no)
+    y_plot, y_demap, no_demap = apply_channel(channel, x, no)
 
-    llr = demapper(y, no)
+    llr = demapper(y_demap, no_demap)
     bits_hat = hard_decisions(llr)
     ber = float(compute_ber(bits, bits_hat))
 
     keep = min(int(sample_count), num_symbols)
-    rx = y.detach().cpu().numpy().reshape(-1)[:keep]
+    rx = y_plot.detach().cpu().numpy().reshape(-1)[:keep]
     tx = x.detach().cpu().numpy().reshape(-1)[:keep]
 
     return LinkResult(
         modulation=modulation,
         ebno_db=float(ebno_db),
+        channel=channel,
         num_bits=bits_total,
         ber=ber,
         rx_symbols=rx,
         tx_symbols=tx,
+    )
+
+
+def simulate_awgn(
+    modulation: str,
+    ebno_db: float,
+    num_bits: int = 100_000,
+    *,
+    seed: Optional[int] = 0,
+    sample_count: int = 2000,
+) -> LinkResult:
+    """Backwards-compat shortcut: ``simulate_link(..., channel='awgn')``."""
+    return simulate_link(
+        modulation, ebno_db, num_bits,
+        channel="awgn", seed=seed, sample_count=sample_count,
     )
