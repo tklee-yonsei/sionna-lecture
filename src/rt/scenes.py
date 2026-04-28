@@ -112,11 +112,17 @@ def trace_paths(
     cir_a = cir_a[finite]
     cir_tau = cir_tau[finite]
 
+    # paths.vertices stores up to max_depth interaction points per path; slots
+    # beyond a path's actual bounce count contain stale data (NOT zeros), so
+    # we MUST consult paths.interactions[i] != 0 to know which vertex slots
+    # are real. Filtering by ``allclose(vertex, 0)`` would let those stale
+    # points leak into the polyline as fake zigzags.
     verts = np.asarray(paths.vertices, dtype=np.float64)
-    # verts shape: (max_interactions, num_rx, num_tx, num_paths_total, 3)
-    interaction_points = verts[:, 0, 0, :, :]      # (max_interactions, num_paths_total, 3)
-    interaction_points = interaction_points[:, finite, :]
-    interaction_points = np.transpose(interaction_points, (1, 0, 2))  # (num_paths, max_int, 3)
+    inter_types = np.asarray(paths.interactions)
+    # verts: (max_int, num_rx, num_tx, num_paths_total, 3)
+    # inter: (max_int, num_rx, num_tx, num_paths_total)
+    interaction_points = np.transpose(verts[:, 0, 0, finite, :], (1, 0, 2))   # (P, max_int, 3)
+    interaction_valid = np.transpose(inter_types[:, 0, 0, finite] != 0, (1, 0))  # (P, max_int)
 
     num_paths, max_int, _ = interaction_points.shape
     max_vertices = max_int + 2  # Tx + interactions + Rx
@@ -127,11 +133,9 @@ def trace_paths(
     rx_pt = np.asarray(rx_position, dtype=np.float64)
     for p in range(num_paths):
         polylines[p, 0] = tx_pt
-        # Mitsuba marks unused interaction slots as zeros — keep only the leading
-        # non-zero rows. (LOS path will have 0 valid interactions.)
         valid_int = 0
         for i in range(max_int):
-            if not np.allclose(interaction_points[p, i], 0.0):
+            if interaction_valid[p, i]:
                 polylines[p, 1 + valid_int] = interaction_points[p, i]
                 valid_int += 1
         polylines[p, 1 + valid_int] = rx_pt

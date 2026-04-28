@@ -83,3 +83,40 @@ def test_los_polyline_has_two_vertices(has_cuda):
     # And those two vertices match the configured Tx / Rx
     np.testing.assert_allclose(res.polylines[los_idx, 0], res.tx_position, atol=1e-3)
     np.testing.assert_allclose(res.polylines[los_idx, 1], res.rx_position, atol=1e-3)
+
+
+@pytest.mark.gpu
+def test_polyline_lengths_match_solver_interaction_truth(has_cuda):
+    """Each polyline's bounce count must equal the count Sionna reports.
+
+    Regression for an earlier bug where unused interaction slots in
+    ``paths.vertices`` carry stale (non-zero) data from prior paths;
+    filtering by ``allclose(vertex, 0)`` then let those points leak in
+    as fake bounces. We must consult ``paths.interactions[i] != 0`` to
+    know which vertex slots are real.
+    """
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+
+    # Run the solver directly so we have the ground-truth interactions array.
+    from sionna.rt import (
+        PathSolver, PlanarArray, Receiver, Transmitter, load_scene,
+        scene as scene_mod,
+    )
+    tx, rx = (-25.0, 0.1, 25.0), (25.0, 0.1, 1.5)
+    scn = load_scene(scene_mod.simple_street_canyon)
+    scn.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
+    scn.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
+    scn.add(Transmitter("tx", position=list(tx)))
+    scn.add(Receiver("rx", position=list(rx)))
+    paths = PathSolver()(scn, max_depth=3)
+    inter = np.asarray(paths.interactions)  # (max_int, 1, 1, num_paths)
+    truth_bounces = (inter[:, 0, 0, :] != 0).sum(axis=0)
+
+    res = trace_paths(CANYON, tx, rx, max_depth=3)
+    # res may have dropped some NaN-delay paths; assert that whichever paths
+    # survived have the right number of bounces.
+    assert res.num_paths == len(truth_bounces) or res.num_paths < len(truth_bounces)
+    # Interactions are listed in the same order; align by position.
+    bounces_in_result = res.polyline_valid_lengths - 2
+    np.testing.assert_array_equal(bounces_in_result, truth_bounces[: res.num_paths])
