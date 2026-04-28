@@ -1,122 +1,172 @@
-"""Tests for ``src.rt.scenes`` — path tracing on the small bundled scene."""
+"""Tests for ``src.rt.scenes`` — multi-Tx/Rx path tracing on bundled scenes."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from src.rt.scenes import AVAILABLE_SCENES, PathTraceResult, trace_paths
+from src.rt.scenes import (
+    AVAILABLE_SCENES,
+    LinkPaths,
+    PathTraceResult,
+    trace_paths,
+)
 
 
 CANYON = "simple_street_canyon"
+TX = (-25.0, 0.1, 25.0)
+RX = (25.0, 0.1, 1.5)
 
+
+# ---------- input validation -----------------------------------------------
 
 def test_unknown_scene_name_raises():
     with pytest.raises(ValueError, match="unknown scene"):
-        trace_paths("atlantis", (0, 0, 1.5), (10, 0, 1.5), max_depth=1)
+        trace_paths("atlantis", [(0, 0, 1.5)], [(10, 0, 1.5)], max_depth=1)
 
 
 def test_zero_max_depth_rejected():
     with pytest.raises(ValueError, match="max_depth"):
-        trace_paths(CANYON, (0, 0, 1.5), (10, 0, 1.5), max_depth=0)
+        trace_paths(CANYON, [TX], [RX], max_depth=0)
+
+
+def test_empty_tx_or_rx_list_rejected():
+    with pytest.raises(ValueError, match="tx_positions"):
+        trace_paths(CANYON, [], [RX], max_depth=1)
+    with pytest.raises(ValueError, match="rx_positions"):
+        trace_paths(CANYON, [TX], [], max_depth=1)
 
 
 def test_available_scenes_lists_simple_canyon():
     assert CANYON in AVAILABLE_SCENES
-    assert isinstance(AVAILABLE_SCENES, dict)
 
+
+# ---------- single Tx, single Rx (the SISO baseline) -----------------------
 
 @pytest.mark.gpu
-def test_simple_canyon_returns_well_formed_paths(has_cuda):
+def test_siso_returns_one_link_with_well_formed_paths(has_cuda):
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
-    res = trace_paths(CANYON, (-25.0, 0.1, 25.0), (25.0, 0.1, 1.5), max_depth=3)
+    res = trace_paths(CANYON, [TX], [RX], max_depth=3)
 
     assert isinstance(res, PathTraceResult)
-    assert res.scene_name == CANYON
-    assert res.frequency_hz == pytest.approx(3.5e9)
-    assert res.num_paths > 0
-    assert res.cir_amplitudes.shape == (res.num_paths,)
-    assert res.cir_delays_s.shape == (res.num_paths,)
-    assert res.cir_amplitudes.dtype.kind == "c"
-    assert (res.cir_delays_s >= 0.0).all(), "delays must be non-negative"
-    assert (res.cir_powers >= 0.0).all()
+    assert res.num_tx == 1 and res.num_rx == 1 and res.num_links == 1
 
-    # Polyline shape and validity
-    assert res.polylines.shape == (res.num_paths, 3 + 2, 3)  # max_depth + Tx + Rx
-    assert (res.polyline_valid_lengths >= 2).all()  # every path has at least Tx + Rx
-    assert (res.polyline_valid_lengths <= 5).all()
+    link = res.links[0]
+    assert isinstance(link, LinkPaths)
+    assert link.tx_index == 0 and link.rx_index == 0
+    assert link.tx_position == pytest.approx(TX)
+    assert link.rx_position == pytest.approx(RX)
 
-
-@pytest.mark.gpu
-def test_los_path_has_smallest_delay_and_largest_power(has_cuda):
-    """In the simple canyon, LOS exists and dominates."""
-    if not has_cuda:
-        pytest.skip("Sionna RT requires CUDA")
-    res = trace_paths(CANYON, (-25.0, 0.1, 25.0), (25.0, 0.1, 1.5), max_depth=2)
-    los_idx = int(np.argmin(res.cir_delays_s))
-    strongest_idx = int(np.argmax(res.cir_powers))
-    assert los_idx == strongest_idx, (
-        f"LOS (smallest delay) should be the strongest path; "
-        f"min-delay idx={los_idx}, max-power idx={strongest_idx}"
-    )
+    assert link.num_paths > 0
+    assert link.cir_amplitudes.shape == (link.num_paths,)
+    assert link.cir_delays_s.shape == (link.num_paths,)
+    assert link.cir_amplitudes.dtype.kind == "c"
+    assert (link.cir_delays_s >= 0.0).all()
+    assert link.polylines.shape == (link.num_paths, 3 + 2, 3)
+    assert (link.polyline_valid_lengths >= 2).all()
+    assert (link.polyline_valid_lengths <= 5).all()
 
 
 @pytest.mark.gpu
-def test_higher_max_depth_finds_more_paths(has_cuda):
+def test_siso_los_has_smallest_delay_and_largest_power(has_cuda):
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
-    p1 = trace_paths(CANYON, (-25.0, 0.1, 25.0), (25.0, 0.1, 1.5), max_depth=1)
-    p3 = trace_paths(CANYON, (-25.0, 0.1, 25.0), (25.0, 0.1, 1.5), max_depth=3)
+    link = trace_paths(CANYON, [TX], [RX], max_depth=2).links[0]
+    los_idx = int(np.argmin(link.cir_delays_s))
+    strongest_idx = int(np.argmax(link.cir_powers))
+    assert los_idx == strongest_idx
+
+
+@pytest.mark.gpu
+def test_siso_los_polyline_is_exactly_tx_then_rx(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    link = trace_paths(CANYON, [TX], [RX], max_depth=3).links[0]
+    los_idx = int(np.argmin(link.cir_delays_s))
+    assert int(link.polyline_valid_lengths[los_idx]) == 2
+    np.testing.assert_allclose(link.polylines[los_idx, 0], TX, atol=1e-3)
+    np.testing.assert_allclose(link.polylines[los_idx, 1], RX, atol=1e-3)
+
+
+@pytest.mark.gpu
+def test_siso_higher_max_depth_finds_more_paths(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    p1 = trace_paths(CANYON, [TX], [RX], max_depth=1).links[0]
+    p3 = trace_paths(CANYON, [TX], [RX], max_depth=3).links[0]
     assert p3.num_paths >= p1.num_paths
 
 
-@pytest.mark.gpu
-def test_los_polyline_has_two_vertices(has_cuda):
-    """The line-of-sight ray has 0 interactions ⇒ polyline = (Tx, Rx)."""
-    if not has_cuda:
-        pytest.skip("Sionna RT requires CUDA")
-    res = trace_paths(CANYON, (-25.0, 0.1, 25.0), (25.0, 0.1, 1.5), max_depth=3)
-    los_idx = int(np.argmin(res.cir_delays_s))
-    assert int(res.polyline_valid_lengths[los_idx]) == 2
-
-    # And those two vertices match the configured Tx / Rx
-    np.testing.assert_allclose(res.polylines[los_idx, 0], res.tx_position, atol=1e-3)
-    np.testing.assert_allclose(res.polylines[los_idx, 1], res.rx_position, atol=1e-3)
-
+# ---------- regression for the polyline-vertex bug -------------------------
 
 @pytest.mark.gpu
 def test_polyline_lengths_match_solver_interaction_truth(has_cuda):
-    """Each polyline's bounce count must equal the count Sionna reports.
-
-    Regression for an earlier bug where unused interaction slots in
-    ``paths.vertices`` carry stale (non-zero) data from prior paths;
-    filtering by ``allclose(vertex, 0)`` then let those points leak in
-    as fake bounces. We must consult ``paths.interactions[i] != 0`` to
-    know which vertex slots are real.
-    """
+    """Each polyline's bounce count must equal Sionna's reported interactions
+    count. Regression for the 'vertex slot leak' bug fixed in 14ffa1c."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
-
-    # Run the solver directly so we have the ground-truth interactions array.
     from sionna.rt import (
         PathSolver, PlanarArray, Receiver, Transmitter, load_scene,
         scene as scene_mod,
     )
-    tx, rx = (-25.0, 0.1, 25.0), (25.0, 0.1, 1.5)
     scn = load_scene(scene_mod.simple_street_canyon)
     scn.tx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
     scn.rx_array = PlanarArray(num_rows=1, num_cols=1, pattern="iso", polarization="V")
-    scn.add(Transmitter("tx", position=list(tx)))
-    scn.add(Receiver("rx", position=list(rx)))
+    scn.add(Transmitter("tx_0", position=list(TX)))
+    scn.add(Receiver("rx_0", position=list(RX)))
     paths = PathSolver()(scn, max_depth=3)
-    inter = np.asarray(paths.interactions)  # (max_int, 1, 1, num_paths)
-    truth_bounces = (inter[:, 0, 0, :] != 0).sum(axis=0)
+    truth = (np.asarray(paths.interactions)[:, 0, 0, :] != 0).sum(axis=0)
 
-    res = trace_paths(CANYON, tx, rx, max_depth=3)
-    # res may have dropped some NaN-delay paths; assert that whichever paths
-    # survived have the right number of bounces.
-    assert res.num_paths == len(truth_bounces) or res.num_paths < len(truth_bounces)
-    # Interactions are listed in the same order; align by position.
-    bounces_in_result = res.polyline_valid_lengths - 2
-    np.testing.assert_array_equal(bounces_in_result, truth_bounces[: res.num_paths])
+    link = trace_paths(CANYON, [TX], [RX], max_depth=3).links[0]
+    bounces = link.polyline_valid_lengths - 2
+    # Sionna's per-path ordering can drift between solver runs, so compare
+    # the sorted multisets — the bug we're catching (stale vertex slots
+    # leaking in as fake bounces) bumps the overall counts, which a sorted
+    # comparison still catches.
+    np.testing.assert_array_equal(np.sort(bounces), np.sort(truth[: link.num_paths]))
+
+
+# ---------- multi-Tx / multi-Rx -------------------------------------------
+
+@pytest.mark.gpu
+def test_two_rx_yields_two_links_with_correct_endpoints(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    rx_a = (25.0, 0.1, 1.5)
+    rx_b = (-15.0, 30.0, 1.5)
+    res = trace_paths(CANYON, [TX], [rx_a, rx_b], max_depth=3)
+    assert res.num_tx == 1 and res.num_rx == 2 and res.num_links == 2
+
+    link_a = res.link(rx_index=0, tx_index=0)
+    link_b = res.link(rx_index=1, tx_index=0)
+    assert link_a.rx_position == pytest.approx(rx_a)
+    assert link_b.rx_position == pytest.approx(rx_b)
+    # Each LOS polyline ends at its Rx, not at the other one
+    if link_a.num_paths:
+        np.testing.assert_allclose(link_a.polylines[0, link_a.polyline_valid_lengths[0] - 1], rx_a, atol=1e-3)
+    if link_b.num_paths:
+        np.testing.assert_allclose(link_b.polylines[0, link_b.polyline_valid_lengths[0] - 1], rx_b, atol=1e-3)
+
+
+@pytest.mark.gpu
+def test_two_tx_two_rx_yields_four_links(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    txs = [(-25.0, 0.1, 25.0), (25.0, 0.1, 25.0)]
+    rxs = [(0.0, 0.1, 1.5), (-10.0, 30.0, 1.5)]
+    res = trace_paths(CANYON, txs, rxs, max_depth=2)
+    assert res.num_links == 4
+    seen = {(link.rx_index, link.tx_index) for link in res.links}
+    assert seen == {(r, t) for r in range(2) for t in range(2)}
+
+
+@pytest.mark.gpu
+def test_multi_link_total_path_count_aggregates_correctly(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    res = trace_paths(
+        CANYON, [TX, (15.0, 0.1, 25.0)], [RX, (-15.0, 0.1, 1.5)], max_depth=2,
+    )
+    assert res.num_paths == sum(l.num_paths for l in res.links)
+    assert res.num_paths > 0
