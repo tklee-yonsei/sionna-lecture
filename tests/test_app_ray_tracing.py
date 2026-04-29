@@ -164,42 +164,89 @@ def test_animation_tx_static_keeps_tx_position_constant(has_cuda):
     assert first_tx == pytest.approx(last_tx)
 
 
+def _run_minimal_trajectory(at):
+    """Common: run a 5-frame trajectory so the camera-preset block renders."""
+    at.select_slider(key="rt_anim_frames").set_value(5).run(timeout=60)
+    at.button(key="rt_anim_run").click().run(timeout=120)
+
+
 @pytest.mark.gpu
-def test_animation_camera_preset_default_is_isometric(has_cuda):
+def test_animation_camera_preset_renders_only_after_run(has_cuda):
+    """Preset radio is positioned next to the figure, so it only appears
+    after the trajectory has been computed and the figure is up."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    radio_keys_before = {w.key for w in at.radio}
+    assert "rt_anim_cam_preset" not in radio_keys_before
+
+    _run_minimal_trajectory(at)
+    assert not at.exception, at.exception
+
     radio = at.radio(key="rt_anim_cam_preset")
-    assert "Top-down" in radio.options
-    assert "Isometric" in radio.options
-    assert "Custom" in radio.options
+    assert "Top-down" in radio.options and "Custom" in radio.options
     assert radio.value == "Isometric"
 
 
 @pytest.mark.gpu
-def test_animation_custom_camera_exposes_eye_inputs(has_cuda):
-    """Switching preset to 'Custom' reveals three numeric eye-coordinate
-    inputs and the page still renders without exception."""
+def test_animation_custom_camera_exposes_eye_center_and_projection(has_cuda):
+    """Switching preset to 'Custom' reveals eye_x/y/z + center_x/y/z + a
+    perspective/orthographic radio."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    _run_minimal_trajectory(at)
     at.radio(key="rt_anim_cam_preset").set_value("Custom").run(timeout=60)
     assert not at.exception, at.exception
 
-    keys = {w.key for w in at.number_input}
-    assert "rt_anim_cam_eye_x" in keys
-    assert "rt_anim_cam_eye_y" in keys
-    assert "rt_anim_cam_eye_z" in keys
+    number_keys = {w.key for w in at.number_input}
+    for k in ("rt_anim_cam_eye_x", "rt_anim_cam_eye_y", "rt_anim_cam_eye_z",
+              "rt_anim_cam_ctr_x", "rt_anim_cam_ctr_y", "rt_anim_cam_ctr_z"):
+        assert k in number_keys, k
+
+    radio_keys = {w.key for w in at.radio}
+    assert "rt_anim_cam_proj" in radio_keys
 
     at.number_input(key="rt_anim_cam_eye_z").set_value(2.5).run(timeout=60)
+    at.radio(key="rt_anim_cam_proj").set_value("orthographic").run(timeout=60)
     assert not at.exception, at.exception
     assert at.session_state["rt_anim_cam_eye_z"] == pytest.approx(2.5)
+    assert at.session_state["rt_anim_cam_proj"] == "orthographic"
+
+
+@pytest.mark.gpu
+def test_traffic_demo_with_center_and_angle_translates_cars(has_cuda):
+    """The user can shift the entire traffic to a non-origin centre + angle
+    so it lines up with whatever road the scene actually has."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+    at.toggle(key="rt_traffic_on").set_value(True).run(timeout=60)
+    at.slider(key="rt_traffic_n").set_value(2).run(timeout=60)
+    at.number_input(key="rt_traffic_cx").set_value(40.0).run(timeout=60)
+    at.slider(key="rt_traffic_angle").set_value(90).run(timeout=60)
+    at.select_slider(key="rt_anim_frames").set_value(5).run(timeout=60)
+    at.button(key="rt_anim_run").click().run(timeout=120)
+    assert not at.exception, at.exception
+
+    traj = at.session_state["rt_anim_result"]
+    # With center.x = 40 and angle = 90°, cars should travel in ±Y direction
+    # and have X near 40.
+    for ct in traj.cars:
+        assert abs(ct.positions[0][0] - 40.0) < 30.0
+        # Y motion dominates over X motion
+        dy = ct.positions[-1][1] - ct.positions[0][1]
+        dx = ct.positions[-1][0] - ct.positions[0][0]
+        assert abs(dy) > abs(dx)
 
 
 @pytest.mark.gpu

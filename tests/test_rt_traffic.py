@@ -71,7 +71,7 @@ def test_200_cars_lay_out_on_multiple_lanes_without_within_lane_overlap():
     """200 cars on 200 m road must use multiple lanes per direction; cars
     in the same lane must be at least one CAR_STRIDE apart in X."""
     specs = traffic_pattern(num_cars=200, pattern="two-way", seed=0,
-                            street_x_range=(-100.0, 100.0))
+                            street_length_m=200.0)
     assert len(specs) == 200
 
     # Group by (direction_sign, lane_y). Within a group, sort by X and
@@ -93,15 +93,52 @@ def test_200_cars_lay_out_on_multiple_lanes_without_within_lane_overlap():
 
 def test_dense_pattern_uses_more_lanes_than_sparse():
     sparse = traffic_pattern(num_cars=4, pattern="two-way",
-                             street_x_range=(-50, 50), seed=0)
+                             street_length_m=100.0, seed=0)
     dense = traffic_pattern(num_cars=80, pattern="two-way",
-                            street_x_range=(-50, 50), seed=0)
+                            street_length_m=100.0, seed=0)
     sparse_lanes = {round(s.start_position[1], 2) for s in sparse}
     dense_lanes = {round(s.start_position[1], 2) for s in dense}
     assert len(dense_lanes) > len(sparse_lanes), (sparse_lanes, dense_lanes)
 
 
 # ---------- max_cars_for_road --------------------------------------------
+
+def test_traffic_center_translates_all_cars():
+    """All cars should shift by the same amount when only the center moves."""
+    base = traffic_pattern(num_cars=4, pattern="two-way", seed=0,
+                           street_length_m=100.0)
+    shifted = traffic_pattern(num_cars=4, pattern="two-way", seed=0,
+                              street_length_m=100.0,
+                              street_center_xy=(50.0, -20.0))
+    for b, s in zip(base, shifted):
+        np.testing.assert_allclose(
+            (s.start_position[0] - b.start_position[0],
+             s.start_position[1] - b.start_position[1]),
+            (50.0, -20.0), atol=1e-6,
+        )
+
+
+def test_traffic_angle_rotates_direction_to_y_axis():
+    """At street_angle_deg=90, +X-bound cars should now travel +Y."""
+    specs = traffic_pattern(num_cars=2, pattern="one-way", seed=0,
+                            street_length_m=100.0, street_angle_deg=90.0)
+    for s in specs:
+        # Travelled along +Y, X roughly unchanged
+        assert abs(s.end_position[0] - s.start_position[0]) < 1e-3, s
+        assert s.end_position[1] - s.start_position[1] > 0
+
+
+def test_traffic_angle_45_mixes_x_and_y():
+    """At 45°, displacement should be roughly equal on both axes."""
+    specs = traffic_pattern(num_cars=1, pattern="one-way", seed=0,
+                            street_length_m=100.0, street_angle_deg=45.0,
+                            speed_range_ms=(40.0, 40.0001))
+    s = specs[0]
+    dx = s.end_position[0] - s.start_position[0]
+    dy = s.end_position[1] - s.start_position[1]
+    assert dx == pytest.approx(dy, rel=0.01)
+    assert dx > 0 and dy > 0
+
 
 def test_max_cars_scales_with_road_length():
     short = max_cars_for_road(50.0)

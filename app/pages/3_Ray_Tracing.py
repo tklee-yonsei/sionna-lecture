@@ -572,18 +572,26 @@ _CAM_PRESETS: dict[str, dict] = {
 }
 
 
-def _resolve_camera(preset: str, custom_eye: tuple[float, float, float]) -> dict:
+def _resolve_camera(
+    preset: str,
+    custom_eye: tuple[float, float, float],
+    custom_center: tuple[float, float, float],
+) -> dict:
     if preset == "Custom":
         return dict(
             eye=dict(x=float(custom_eye[0]), y=float(custom_eye[1]), z=float(custom_eye[2])),
+            center=dict(x=float(custom_center[0]), y=float(custom_center[1]), z=float(custom_center[2])),
             up=dict(x=0, y=0, z=1),
         )
-    return _CAM_PRESETS.get(preset, _CAM_PRESETS["Isometric"])
+    base = _CAM_PRESETS.get(preset, _CAM_PRESETS["Isometric"])
+    return dict(eye=base["eye"], center=dict(x=0, y=0, z=0), up=base["up"])
 
 
 def _build_animation_figure(traj, moving_tx_index, scene_name,
                             cam_preset="Isometric",
-                            custom_eye=(1.5, 1.5, 1.0)):
+                            custom_eye=(1.5, 1.5, 1.0),
+                            custom_center=(0.0, 0.0, 0.0),
+                            custom_proj="perspective"):
     rxs = traj.rx_positions
     static_tx = traj.static_tx_positions
     moving_names = {ot.name for ot in traj.moving_objects}
@@ -694,14 +702,23 @@ def _build_animation_figure(traj, moving_tx_index, scene_name,
     # Frame timing: ~60 fps for smooth playback during the lecture.
     frame_ms = 17
 
-    cam_cfg = _resolve_camera(cam_preset, custom_eye)
-    # uirevision encodes both the preset and (for Custom) the eye coords so
-    # plotly snaps to the new view when the user changes any of these knobs
-    # but preserves small interactive nudges within the same value.
-    cam_signature = (
-        cam_preset
-        if cam_preset != "Custom"
-        else f"Custom_{custom_eye[0]:.3f}_{custom_eye[1]:.3f}_{custom_eye[2]:.3f}"
+    cam_cfg = _resolve_camera(cam_preset, custom_eye, custom_center)
+    # uirevision encodes the preset signature so plotly snaps to the new
+    # view whenever the user changes a knob, and preserves small drift
+    # within identical values.
+    if cam_preset == "Custom":
+        cam_signature = (
+            f"Custom_{custom_eye[0]:.3f}_{custom_eye[1]:.3f}_{custom_eye[2]:.3f}"
+            f"__{custom_center[0]:.3f}_{custom_center[1]:.3f}_{custom_center[2]:.3f}"
+            f"__{custom_proj}"
+        )
+    else:
+        cam_signature = cam_preset
+    camera_layout = dict(
+        eye=cam_cfg["eye"],
+        center=cam_cfg["center"],
+        up=cam_cfg["up"],
+        projection=dict(type=custom_proj if cam_preset == "Custom" else "perspective"),
     )
     fig.update_layout(
         height=560, margin=dict(l=0, r=0, t=10, b=80),
@@ -710,11 +727,7 @@ def _build_animation_figure(traj, moving_tx_index, scene_name,
             xaxis_title="X (m)", yaxis_title="Y (m)", zaxis_title="Z (m)",
             aspectmode="manual",
             aspectratio=dict(x=ratio[0], y=ratio[1], z=ratio[2]),
-            camera=dict(
-                eye=cam_cfg["eye"],
-                center=dict(x=0, y=0, z=0),
-                up=cam_cfg["up"],
-            ),
+            camera=camera_layout,
             uirevision=f"rt_anim_3d__{cam_signature}",
         ),
         updatemenus=[{
@@ -788,32 +801,6 @@ with tab_anim:
             help="60 fps 재생이라 60 프레임 = 1 초. 더 많은 프레임은 path tracing 시간이 길어집니다.",
         )
 
-    cam_preset = st.radio(
-        "Camera preset",
-        options=["Top-down", "Side", "Isometric", "Custom"],
-        index=2, horizontal=True, key="rt_anim_cam_preset",
-        help="plotly 의 frame 전환 시 시점이 reset 되는 한계 때문에 preset 으로 고정합니다. "
-             "Custom 을 고르면 eye 좌표를 직접 입력해 정밀 조정할 수 있어요.",
-    )
-    if cam_preset == "Custom":
-        ccols = st.columns(3)
-        with ccols[0]:
-            st.number_input(
-                "eye_x", value=1.5, step=0.1, format="%.2f",
-                key="rt_anim_cam_eye_x",
-                help="카메라 위치의 X 좌표 (장면 중심 기준 단위 거리)",
-            )
-        with ccols[1]:
-            st.number_input(
-                "eye_y", value=1.5, step=0.1, format="%.2f",
-                key="rt_anim_cam_eye_y",
-            )
-        with ccols[2]:
-            st.number_input(
-                "eye_z", value=1.0, step=0.1, format="%.2f",
-                key="rt_anim_cam_eye_z",
-                help="값을 키우면 멀어지고 (zoom out), 줄이면 가까워집니다.",
-            )
     with st.expander("Traffic demo · 개별 차량 시뮬레이션 (선택)", expanded=False):
         st.caption(
             "low_poly_car 인스턴스를 N대 spawn 해서 다차선·다속도로 이동시킵니다. "
@@ -855,16 +842,37 @@ with tab_anim:
                 )
             if traffic_speed_hi <= traffic_speed_lo:
                 traffic_speed_hi = traffic_speed_lo + 5
+            st.caption(
+                "도로 위치 / 방향: scene 의 도로가 원점·X축이 아닐 때 "
+                "(Munich, SF 등) 중심점과 각도로 traffic 을 그 도로에 맞춰 배치합니다."
+            )
+            trow3 = st.columns(3)
+            with trow3[0]:
+                traffic_cx = st.number_input(
+                    "Center X", value=0.0, step=5.0, key="rt_traffic_cx",
+                )
+            with trow3[1]:
+                traffic_cy = st.number_input(
+                    "Center Y", value=0.0, step=5.0, key="rt_traffic_cy",
+                )
+            with trow3[2]:
+                traffic_angle = st.slider(
+                    "Angle (°)", 0, 359, 0, 5, key="rt_traffic_angle",
+                    help="0° = +X 방향, 90° = +Y, 180° = -X, …",
+                )
             traffic_specs = traffic_pattern(
                 num_cars=int(traffic_n),
                 pattern=str(traffic_pat),
-                street_x_range=(-int(traffic_span) / 2, int(traffic_span) / 2),
+                street_length_m=float(traffic_span),
+                street_center_xy=(float(traffic_cx), float(traffic_cy)),
+                street_angle_deg=float(traffic_angle),
                 speed_range_ms=(float(traffic_speed_lo), float(traffic_speed_hi)),
                 seed=0,
             )
             st.caption(
                 f"📦 spawn 예정: {len(traffic_specs)} 대 · "
-                f"속도 범위 {traffic_speed_lo}~{traffic_speed_hi} m/궤적"
+                f"속도 {traffic_speed_lo}~{traffic_speed_hi} m/궤적 · "
+                f"중심 ({traffic_cx:g}, {traffic_cy:g}) · 각도 {traffic_angle}°"
             )
         else:
             traffic_specs = []
@@ -959,18 +967,79 @@ with tab_anim:
     elif saved_scene != scene_name:
         st.warning("현재 scene 이 저장된 trajectory 의 scene 과 달라요. 다시 ▶ Run trajectory 를 눌러주세요.")
     else:
+        # Camera controls live next to the figure they affect.
+        st.divider()
+        cam_preset = st.radio(
+            "Camera preset",
+            options=["Top-down", "Side", "Isometric", "Custom"],
+            index=2, horizontal=True, key="rt_anim_cam_preset",
+            help="frame 전환 시 시점이 reset 되는 plotly 한계 때문에 preset 으로 고정합니다. "
+                 "Custom 으로 eye/center/projection 직접 조정 가능.",
+        )
+        if cam_preset == "Custom":
+            with st.expander("Custom camera 정밀 조정", expanded=True):
+                eye_cols = st.columns(3)
+                with eye_cols[0]:
+                    st.number_input(
+                        "eye_x", value=1.5, step=0.1, format="%.2f",
+                        key="rt_anim_cam_eye_x",
+                        help="카메라 위치 X. eye 의 |거리| 가 작을수록 zoom-in.",
+                    )
+                with eye_cols[1]:
+                    st.number_input(
+                        "eye_y", value=1.5, step=0.1, format="%.2f",
+                        key="rt_anim_cam_eye_y",
+                    )
+                with eye_cols[2]:
+                    st.number_input(
+                        "eye_z", value=1.0, step=0.1, format="%.2f",
+                        key="rt_anim_cam_eye_z",
+                    )
+                ctr_cols = st.columns(3)
+                with ctr_cols[0]:
+                    st.number_input(
+                        "center_x", value=0.0, step=0.1, format="%.2f",
+                        key="rt_anim_cam_ctr_x",
+                        help="카메라가 *바라보는* 점의 X (default 0). 시야 중심 이동.",
+                    )
+                with ctr_cols[1]:
+                    st.number_input(
+                        "center_y", value=0.0, step=0.1, format="%.2f",
+                        key="rt_anim_cam_ctr_y",
+                    )
+                with ctr_cols[2]:
+                    st.number_input(
+                        "center_z", value=0.0, step=0.1, format="%.2f",
+                        key="rt_anim_cam_ctr_z",
+                    )
+                st.radio(
+                    "Projection",
+                    options=["perspective", "orthographic"],
+                    horizontal=True, index=0, key="rt_anim_cam_proj",
+                    help="orthographic 은 원근감 없이 평행 투영 — 거리감 없는 도면 스타일.",
+                )
+
         custom_eye = (
             float(st.session_state.get("rt_anim_cam_eye_x", 1.5)),
             float(st.session_state.get("rt_anim_cam_eye_y", 1.5)),
             float(st.session_state.get("rt_anim_cam_eye_z", 1.0)),
         )
+        custom_center = (
+            float(st.session_state.get("rt_anim_cam_ctr_x", 0.0)),
+            float(st.session_state.get("rt_anim_cam_ctr_y", 0.0)),
+            float(st.session_state.get("rt_anim_cam_ctr_z", 0.0)),
+        )
+        custom_proj = str(st.session_state.get("rt_anim_cam_proj", "perspective"))
+
         st.plotly_chart(
             _build_animation_figure(
                 saved,
                 st.session_state.get("rt_anim_moving_idx", 0),
                 scene_name,
-                cam_preset=st.session_state.get("rt_anim_cam_preset", "Isometric"),
+                cam_preset=cam_preset,
                 custom_eye=custom_eye,
+                custom_center=custom_center,
+                custom_proj=custom_proj,
             ),
             width="stretch", key="rt_anim_chart",
         )
