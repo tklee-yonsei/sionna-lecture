@@ -36,6 +36,8 @@ class SceneMesh:
     name: str
     vertices: np.ndarray  # (V, 3) float64
     faces: np.ndarray     # (F, 3) int64
+    material_name: Optional[str] = None
+    material_color: Optional[tuple[float, float, float]] = None
 
     @property
     def kind(self) -> str:
@@ -45,6 +47,18 @@ class SceneMesh:
         if self.vertices[:, 2].max() <= 0.05:
             return "floor"
         return "building"
+
+    @property
+    def display_color(self) -> str:
+        """Hex colour for visualization. Falls back to a generic gray-blue
+        when the scene didn't surface a material — keeps existing scenes
+        looking the same as before this change."""
+        if self.material_color is None:
+            return "#9aa6b8"
+        # Lighten so 0.3 opacity overlay still reads on a white background.
+        r, g, b = self.material_color
+        lighten = lambda c: int(min(255, c * 200 + 60))
+        return f"#{lighten(r):02x}{lighten(g):02x}{lighten(b):02x}"
 
     @property
     def is_movable(self) -> bool:
@@ -106,5 +120,21 @@ def extract_scene_geometry(
         m = obj.mi_mesh
         v = np.asarray(m.vertex_positions_buffer()).reshape(-1, 3).astype(np.float64)
         f = np.asarray(m.faces_buffer()).reshape(-1, 3).astype(np.int64)
-        meshes.append(SceneMesh(name=name, vertices=v, faces=f))
+
+        mat_name: Optional[str] = None
+        mat_color: Optional[tuple[float, float, float]] = None
+        rm = obj.radio_material
+        if rm is not None:
+            mat_name = getattr(rm, "itu_type", None) or getattr(rm, "name", None)
+            color = getattr(rm, "color", None)
+            if color is not None:
+                try:
+                    mat_color = tuple(float(c) for c in color)[:3]
+                except (TypeError, ValueError):
+                    mat_color = None
+
+        meshes.append(SceneMesh(
+            name=name, vertices=v, faces=f,
+            material_name=mat_name, material_color=mat_color,
+        ))
     return meshes

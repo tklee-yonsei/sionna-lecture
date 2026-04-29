@@ -111,7 +111,11 @@ def _scene_mesh(scene_name):
     out_f: list[dict] = []
     for m in extract_scene_geometry(scene_name):
         bucket = out_f if m.kind == "floor" else out_b
-        bucket.append({"name": m.name, "v": m.vertices, "f": m.faces})
+        bucket.append({
+            "name": m.name, "v": m.vertices, "f": m.faces,
+            "material": m.material_name,
+            "color": m.display_color,
+        })
     return out_b, out_f
 
 
@@ -249,8 +253,10 @@ def _add_scene_meshes(fig: go.Figure, *, drop_floor: bool):
         fig.add_trace(go.Mesh3d(
             x=v[:, 0], y=v[:, 1], z=v[:, 2],
             i=f[:, 0], j=f[:, 1], k=f[:, 2],
-            color="#9aa6b8", opacity=0.30, flatshading=True,
-            name=m["name"], showlegend=False, hoverinfo="skip",
+            color=m.get("color", "#9aa6b8"), opacity=0.30, flatshading=True,
+            name=f"{m['name']}" + (f" ({m['material']})" if m.get("material") else ""),
+            showlegend=False,
+            hoverinfo="skip",
         ))
 
 
@@ -308,6 +314,25 @@ with tab_paths:
         f"{paths_res.num_links} link(s) · {total_paths} total paths · "
         f"max-depth = {paths_res.max_depth} · freq = {paths_res.frequency_hz/1e9:.1f} GHz"
     )
+
+    # Material legend — surfaces the per-building radio material right next
+    # to the 3D view so users can tell what's brick vs. glass at a glance.
+    buildings_for_legend, floors_for_legend = _scene_mesh(scene_name)
+    legend_items: dict[str, str] = {}
+    for m in floors_for_legend + buildings_for_legend:
+        if m.get("material"):
+            legend_items.setdefault(m["material"], m["color"])
+    if legend_items:
+        chips = "  ".join(
+            f"<span style='display:inline-block; padding:2px 10px; margin-right:6px; "
+            f"border-radius:4px; background:{color}; color:#222; font-size:0.85em;'>"
+            f"{name}</span>"
+            for name, color in sorted(legend_items.items())
+        )
+        st.markdown(
+            f"**Materials in this scene** (Sionna ITU radio types): {chips}",
+            unsafe_allow_html=True,
+        )
 
     if total_paths == 0:
         st.warning("이 Tx/Rx 조합에서는 광선이 도달하지 못했습니다. 위치를 조정해 보세요.")
@@ -621,7 +646,7 @@ def _build_animation_figure(traj, moving_tx_index, scene_name,
         static_traces.append(go.Mesh3d(
             x=v[:, 0], y=v[:, 1], z=v[:, 2],
             i=f[:, 0], j=f[:, 1], k=f[:, 2],
-            color="#9aa6b8", opacity=0.30, flatshading=True,
+            color=m.get("color", "#9aa6b8"), opacity=0.30, flatshading=True,
             showlegend=False, hoverinfo="skip",
         ))
     # Object trajectories — orange-pink dotted lines so the user sees where

@@ -112,6 +112,50 @@ def test_movable_excludes_floors_and_tall_buildings(has_cuda):
 
 
 @pytest.mark.gpu
+def test_canyon_meshes_carry_their_radio_material_name_and_color(has_cuda):
+    """Sionna's simple_street_canyon assigns ITU types per building (brick,
+    glass, marble, wood) in its XML. extract_scene_geometry should surface
+    each mesh's material_name and material_color so the page can colour
+    them distinctly."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    meshes = extract_scene_geometry("simple_street_canyon")
+    materials = {m.material_name for m in meshes if m.material_name}
+    # Either ITU type names or material id names — both are acceptable as
+    # long as something non-None comes through.
+    assert materials, "no material_name surfaced on any mesh"
+    for m in meshes:
+        if m.material_color is not None:
+            r, g, b = m.material_color
+            assert 0.0 <= r <= 1.0 and 0.0 <= g <= 1.0 and 0.0 <= b <= 1.0
+
+
+@pytest.mark.gpu
+def test_display_color_is_hex_when_material_is_set(has_cuda):
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    for m in extract_scene_geometry("simple_street_canyon"):
+        c = m.display_color
+        assert c.startswith("#") and len(c) == 7
+        # Any valid hex triplet
+        int(c[1:], 16)
+
+
+def test_display_color_falls_back_when_material_color_is_none():
+    """SceneMeshes constructed without material info keep the legacy default
+    so existing call sites that don't yet pass materials still render."""
+    from src.rt.geometry import SceneMesh
+    m = SceneMesh(
+        name="x",
+        vertices=np.array([[0.0, 0.0, 0.0]]),
+        faces=np.array([[0, 0, 0]]),
+    )
+    assert m.material_name is None
+    assert m.material_color is None
+    assert m.display_color == "#9aa6b8"
+
+
+@pytest.mark.gpu
 def test_canyon_with_cars_lists_at_least_one_low_scatterer(has_cuda):
     """The 'with cars' canyon has a low (z_max ≈ 1.5 m) car-mesh that
     survives the filter even though it's anonymously named — the
