@@ -19,6 +19,8 @@ assets/precomputed/*
 !assets/precomputed/.gitkeep
 assets/blender_renders/*
 !assets/blender_renders/.gitkeep
+# Sample render checked in so the gallery page has something on first load
+!assets/blender_renders/canyon_brick.png
 
 # Blender backup
 *.blend1
