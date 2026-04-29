@@ -80,6 +80,8 @@ def test_max_depth_slider_still_reruns_solver(has_cuda):
 
 @pytest.mark.gpu
 def test_floor_coverage_toggle_works_off(has_cuda):
+    """The floor-coverage checkbox now lives inline in the 3D Paths tab,
+    not the sidebar. Toggling it off must still flip the rendering path."""
     if not has_cuda:
         pytest.skip("Sionna RT requires CUDA")
     pytest.importorskip("streamlit")
@@ -87,6 +89,27 @@ def test_floor_coverage_toggle_works_off(has_cuda):
     at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
     at.checkbox(key="rt_floor_rss").set_value(False).run(timeout=60)
     assert not at.exception, at.exception
+    assert at.session_state["rt_floor_rss"] is False
+
+
+@pytest.mark.gpu
+def test_textured_snapshot_controls_render_in_3d_paths_tab(has_cuda):
+    """The 'Mitsuba textured snapshot' expander exposes spp / camera eye
+    inputs and a Run button — wired but not clicked here (render takes
+    too long for a unit test). The button click is exercised end-to-end
+    by tests in test_rt_textured_render.py."""
+    if not has_cuda:
+        pytest.skip("Sionna RT requires CUDA")
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    at = AppTest.from_file(str(PAGE_PATH)).run(timeout=60)
+
+    select_slider_keys = {w.key for w in at.select_slider}
+    assert "rt_snap_spp" in select_slider_keys
+    number_keys = {w.key for w in at.number_input}
+    assert "rt_snap_eye_x" in number_keys and "rt_snap_eye_z" in number_keys
+    button_keys = {w.key for w in at.button}
+    assert "rt_snap_run" in button_keys
 
 
 @pytest.mark.gpu

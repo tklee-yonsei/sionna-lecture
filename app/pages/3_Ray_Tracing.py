@@ -8,6 +8,7 @@ endpoint only recomputes when its inputs change.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Sequence
 
 import numpy as np
@@ -223,10 +224,8 @@ with st.sidebar:
         options=[0.5, 1.0, 2.0, 5.0], value=1.0,
         key="rt_cell",
     )
-    show_floor_rss = st.checkbox(
-        "3D 바닥에 coverage 표시", value=True, key="rt_floor_rss",
-        help="3D Paths 탭에서 바닥 평면을 best-server RSS 히트맵으로 칠합니다.",
-    )
+    # NOTE: 'show coverage on 3D floor' toggle has moved into the 3D Paths
+    # tab itself — it's contextual to that view, not a global solver knob.
 
 
 freq_hz = freq_ghz * 1e9
@@ -315,24 +314,32 @@ with tab_paths:
         f"max-depth = {paths_res.max_depth} · freq = {paths_res.frequency_hz/1e9:.1f} GHz"
     )
 
-    # Material legend — surfaces the per-building radio material right next
-    # to the 3D view so users can tell what's brick vs. glass at a glance.
+    # Material legend + floor-coverage toggle in one row, right above the
+    # plot — both are contextual to this 3D view.
     buildings_for_legend, floors_for_legend = _scene_mesh(scene_name)
     legend_items: dict[str, str] = {}
     for m in floors_for_legend + buildings_for_legend:
         if m.get("material"):
             legend_items.setdefault(m["material"], m["color"])
-    if legend_items:
-        chips = "  ".join(
-            f"<span style='display:inline-block; padding:2px 10px; margin-right:6px; "
-            f"border-radius:4px; background:{color}; color:#222; font-size:0.85em;'>"
-            f"{name}</span>"
-            for name, color in sorted(legend_items.items())
+
+    legend_col, toggle_col = st.columns([3, 1])
+    with toggle_col:
+        show_floor_rss = st.checkbox(
+            "바닥에 coverage 색", value=True, key="rt_floor_rss",
+            help="3D 바닥 평면을 best-server RSS 히트맵으로 칠합니다.",
         )
-        st.markdown(
-            f"**Materials in this scene** (Sionna ITU radio types): {chips}",
-            unsafe_allow_html=True,
-        )
+    with legend_col:
+        if legend_items:
+            chips = "  ".join(
+                f"<span style='display:inline-block; padding:2px 10px; margin-right:6px; "
+                f"border-radius:4px; background:{color}; color:#222; font-size:0.85em;'>"
+                f"{name}</span>"
+                for name, color in sorted(legend_items.items())
+            )
+            st.markdown(
+                f"**Materials**: {chips}",
+                unsafe_allow_html=True,
+            )
 
     if total_paths == 0:
         st.warning("이 Tx/Rx 조합에서는 광선이 도달하지 못했습니다. 위치를 조정해 보세요.")
@@ -385,6 +392,55 @@ with tab_paths:
             legend=dict(yanchor="top", y=0.98, xanchor="right", x=0.98),
         )
         st.plotly_chart(fig, width="stretch", key="rt_paths_chart")
+
+    # ----- Textured Mitsuba snapshot (optional inline render) ----------
+    with st.expander("🎨 Mitsuba 텍스처 스냅샷 — 같은 scene, 텍스처 입혀서 별도 렌더", expanded=False):
+        st.caption(
+            "plotly Mesh3d 는 이미지 텍스처를 지원하지 않아 위 3D 뷰에서는 단색만 가능합니다. "
+            "같은 scene 의 mesh 들을 *별도 Mitsuba 프로세스* 에 textured BSDF 로 다시 올려서 "
+            "한 컷 렌더해 봅니다. RT 시뮬 결과엔 영향 없음."
+        )
+        snap_cols = st.columns([1, 1, 1])
+        with snap_cols[0]:
+            snap_spp = st.select_slider(
+                "Quality (spp)", options=[16, 32, 64, 128], value=32,
+                key="rt_snap_spp",
+                help="samples-per-pixel — 16 빠름·노이즈 많음, 128 깔끔·느림",
+            )
+        with snap_cols[1]:
+            snap_eye_x = st.number_input(
+                "Camera eye X", value=40.0, step=5.0, key="rt_snap_eye_x",
+            )
+        with snap_cols[2]:
+            snap_eye_z = st.number_input(
+                "Camera eye Z", value=55.0, step=5.0, key="rt_snap_eye_z",
+            )
+        if st.button(
+            "▶ Render textured snapshot", key="rt_snap_run", width="stretch",
+        ):
+            from src.rt.textured_render import render_with_textures
+            snap_path = (
+                Path("/workspace/assets/blender_renders") / f"{scene_name}_inline.png"
+            )
+            with st.spinner("Mitsuba 렌더 중 (subprocess)…"):
+                render_with_textures(
+                    scene_name,
+                    snap_path,
+                    work_dir=Path("/tmp/sionna_textured_work") / f"inline_{scene_name}",
+                    camera_eye=(float(snap_eye_x), -90.0, float(snap_eye_z)),
+                    camera_target=(0.0, 0.0, 8.0),
+                    resolution=(800, 500),
+                    spp=int(snap_spp),
+                )
+            st.session_state["rt_snap_last"] = str(snap_path)
+
+        last_snap = st.session_state.get("rt_snap_last")
+        if last_snap and Path(last_snap).exists():
+            st.image(
+                last_snap,
+                caption=f"Mitsuba textured render · {Path(last_snap).name}",
+                width="stretch",
+            )
 
 
 # =============================================================== Coverage
