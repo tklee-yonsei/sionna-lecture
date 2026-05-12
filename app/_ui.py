@@ -26,28 +26,51 @@ PALETTE = {
 
 _GLOBAL_CSS = """
 <style>
-/* tighter top padding so the hero banner is the first thing visible */
-.block-container { padding-top: 2.2rem; padding-bottom: 4rem; }
+/* The streamlit top toolbar (Deploy button, hamburger menu) sits on a
+   floating bar. We make it transparent so it blends with the page, and
+   reserve right-side room inside the hero so its controls do not
+   collide with the toolbar buttons. */
+[data-testid="stHeader"] {
+    background: transparent;
+    height: 0;
+}
+[data-testid="stToolbar"] {
+    right: 0.6rem;
+}
 
-/* hero banner used by section_hero() */
+/* tighter top padding — the hero sits right under the floating toolbar */
+.block-container { padding-top: 1.1rem; padding-bottom: 4rem; }
+
+/* hero banner used by section_hero(). Colors inherit from streamlit's
+   theme via `currentColor`/`var(--text-color)` so the same banner reads
+   on both light and dark themes. */
 .demo-hero {
     background: linear-gradient(135deg,
-        rgba(0,114,178,0.18) 0%,
+        rgba(0,114,178,0.16) 0%,
         rgba(213,94,0,0.10) 100%);
-    border: 1px solid rgba(255,255,255,0.08);
+    border: 1px solid currentColor;
+    border-color: color-mix(in srgb, currentColor 14%, transparent);
     border-radius: 14px;
-    padding: 1.1rem 1.4rem;
+    /* extra top padding + right padding to clear the floating toolbar's
+       Deploy button and hamburger menu (~140px wide on the right) */
+    padding: 1.4rem 11rem 1.25rem 1.4rem;
     margin-bottom: 1.4rem;
+}
+@media (max-width: 900px) {
+    /* on narrow screens the toolbar wraps elsewhere — drop the reserved gutter */
+    .demo-hero { padding-right: 1.4rem; }
 }
 .demo-hero h1 {
     margin: 0 0 .25rem 0;
     font-size: 1.65rem;
     letter-spacing: -0.01em;
     font-weight: 650;
+    color: inherit;
 }
 .demo-hero p {
     margin: 0;
-    color: rgba(255,255,255,0.72);
+    color: inherit;
+    opacity: 0.78;
     font-size: 0.95rem;
 }
 .demo-hero .crumbs {
@@ -55,64 +78,100 @@ _GLOBAL_CSS = """
     font-size: 0.72rem;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: rgba(255,255,255,0.55);
+    color: inherit;
+    opacity: 0.65;
     margin-bottom: .35rem;
 }
 
-/* pill badges (status / context tags) */
+/* pill badges — translucent fills + colored text. The text colors are
+   chosen to stay readable on both light and dark surfaces. */
 .pill {
     display: inline-block;
-    padding: 2px 10px;
+    padding: 3px 11px;
     border-radius: 999px;
     font-size: 0.72rem;
     font-weight: 600;
     margin-right: 6px;
-    border: 1px solid rgba(255,255,255,0.1);
-    background: rgba(255,255,255,0.04);
-    color: rgba(255,255,255,0.85);
+    border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    background: color-mix(in srgb, currentColor 5%, transparent);
+    color: inherit;
 }
-.pill.good   { background: rgba(0,158,115,0.18); border-color: rgba(0,158,115,0.5); color:#7fe7c8; }
-.pill.accent { background: rgba(213,94,0,0.18);  border-color: rgba(213,94,0,0.5);  color:#f5b07a; }
-.pill.warn   { background: rgba(230,159,0,0.18); border-color: rgba(230,159,0,0.5); color:#f0cf7a; }
-.pill.info   { background: rgba(0,114,178,0.18); border-color: rgba(0,114,178,0.5); color:#7fc1f5; }
+.pill.good   { background: rgba(0,158,115,0.16); border-color: rgba(0,158,115,0.55); color:#017a59; }
+.pill.accent { background: rgba(213,94,0,0.16);  border-color: rgba(213,94,0,0.55);  color:#a14400; }
+.pill.warn   { background: rgba(230,159,0,0.18); border-color: rgba(230,159,0,0.55); color:#8a6000; }
+.pill.info   { background: rgba(0,114,178,0.14); border-color: rgba(0,114,178,0.55); color:#005a8a; }
+
+/* dark-theme overrides — brighter pill text so we don't lose contrast */
+@media (prefers-color-scheme: dark) {
+    .pill.good   { color:#7fe7c8; }
+    .pill.accent { color:#f5b07a; }
+    .pill.warn   { color:#f0cf7a; }
+    .pill.info   { color:#7fc1f5; }
+}
 
 /* metric card emphasis */
 [data-testid="stMetric"] {
-    background: rgba(255,255,255,0.025);
+    background: color-mix(in srgb, currentColor 3%, transparent);
     padding: .65rem .9rem;
     border-radius: 10px;
-    border: 1px solid rgba(255,255,255,0.06);
+    border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
 }
-[data-testid="stMetricLabel"] p {
-    color: rgba(255,255,255,0.6) !important;
+[data-testid="stMetricLabel"],
+[data-testid="stMetricLabel"] p,
+[data-testid="stMetricLabel"] div {
+    color: inherit !important;
+    opacity: 0.72;
     font-size: .78rem !important;
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
 [data-testid="stMetricValue"] {
     font-variant-numeric: tabular-nums;
+    color: inherit;
 }
 
 /* subtle dividers between vertically stacked sections */
-hr { border-color: rgba(255,255,255,0.08) !important; }
+hr { border-color: color-mix(in srgb, currentColor 12%, transparent) !important; }
+
+/* bordered control cards (st.container(border=True)) — match hero radius
+   and use a soft inner background so the controls feel grouped */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    border-radius: 12px !important;
+    border-color: color-mix(in srgb, currentColor 12%, transparent) !important;
+    background: color-mix(in srgb, currentColor 2%, transparent);
+    padding: 1rem 1.1rem 0.6rem !important;
+    margin-bottom: 1.1rem;
+}
 
 /* sidebar group labels */
 section[data-testid="stSidebar"] h3 {
     font-size: 0.78rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    color: rgba(255,255,255,0.55);
+    color: inherit;
+    opacity: 0.68;
     margin-top: 1.1rem;
     margin-bottom: .4rem;
     font-weight: 600;
 }
 
-/* tab pills slightly more prominent */
+/* tabs — generous breathing room and a clearer active indicator */
 [data-baseweb="tab-list"] {
-    gap: 4px;
+    gap: 28px !important;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+    margin-bottom: .9rem;
 }
 [data-baseweb="tab"] {
-    border-radius: 8px 8px 0 0;
+    padding: 10px 4px !important;
+    font-weight: 550;
+    letter-spacing: 0.005em;
+}
+[data-baseweb="tab"][aria-selected="true"] {
+    color: inherit;
+}
+[data-baseweb="tab-highlight"] {
+    height: 3px !important;
+    border-radius: 2px;
 }
 </style>
 """

@@ -180,58 +180,79 @@ def _render_endpoint_block(prefix: str, idx: int, label: str) -> tuple[float, fl
     return (x, y, z)
 
 
-with st.sidebar:
-    st.subheader("Scene")
-    scene_name = st.selectbox(
-        "Bundled scene",
-        list(AVAILABLE_SCENES),
-        format_func=lambda n: AVAILABLE_SCENES[n],
-        index=0, key="rt_scene",
-    )
-    freq_ghz = st.slider("Frequency (GHz)", 1.0, 60.0, 3.5, 0.5, key="rt_freq")
+with st.container(border=True):
+    st.markdown("**🎛️ 컨트롤**")
+    top = st.columns([1.4, 1.2, 1.4])
+    with top[0]:
+        scene_name = st.selectbox(
+            "Bundled scene",
+            list(AVAILABLE_SCENES),
+            format_func=lambda n: AVAILABLE_SCENES[n],
+            index=0, key="rt_scene",
+        )
+    with top[1]:
+        freq_ghz = st.slider("Frequency (GHz)", 1.0, 60.0, 3.5, 0.5, key="rt_freq")
+    with top[2]:
+        click_options = (
+            [f"Tx {i}" for i in range(st.session_state["rt_num_tx"])]
+            + [f"Rx {j}" for j in range(st.session_state["rt_num_rx"])]
+        )
+        if st.session_state.get("rt_click_target") not in click_options:
+            st.session_state["rt_click_target"] = click_options[0]
+        st.selectbox(
+            "Coverage 클릭 → 옮길 대상",
+            options=click_options, key="rt_click_target",
+            help="Coverage Map 탭에서 셀을 클릭하면 (X, Y) 가 여기 선택된 단말로 들어갑니다.",
+        )
 
-    st.subheader(f"Transmitters ({st.session_state['rt_num_tx']})")
-    btx_add, btx_rm = st.columns(2)
-    if btx_add.button("➕ Add Tx", use_container_width=True, key="rt_tx_add"):
-        st.session_state["rt_num_tx"] += 1
-        st.rerun()
-    if btx_rm.button("➖ Remove last", use_container_width=True, key="rt_tx_rm",
-                     disabled=st.session_state["rt_num_tx"] <= 1):
-        st.session_state["rt_num_tx"] -= 1
-        st.rerun()
-    tx_positions = [_render_endpoint_block("tx", i, "Tx") for i in range(st.session_state["rt_num_tx"])]
+    solver = st.columns([1, 1])
+    with solver[0]:
+        max_depth = st.slider("Max bounces", 1, 5, 3, 1, key="rt_depth")
+    with solver[1]:
+        cell_size = st.select_slider(
+            "Coverage cell size (m)",
+            options=[0.5, 1.0, 2.0, 5.0], value=1.0,
+            key="rt_cell",
+        )
 
-    st.subheader(f"Receivers ({st.session_state['rt_num_rx']})")
-    brx_add, brx_rm = st.columns(2)
-    if brx_add.button("➕ Add Rx", use_container_width=True, key="rt_rx_add"):
-        st.session_state["rt_num_rx"] += 1
-        st.rerun()
-    if brx_rm.button("➖ Remove last", use_container_width=True, key="rt_rx_rm",
-                     disabled=st.session_state["rt_num_rx"] <= 1):
-        st.session_state["rt_num_rx"] -= 1
-        st.rerun()
-    rx_positions = [_render_endpoint_block("rx", j, "Rx") for j in range(st.session_state["rt_num_rx"])]
+    ep_left, ep_right = st.columns(2)
+    with ep_left:
+        with st.expander(
+            f"📡 Transmitters ({st.session_state['rt_num_tx']})", expanded=False
+        ):
+            btx_add, btx_rm = st.columns(2)
+            if btx_add.button("➕ Add Tx", use_container_width=True, key="rt_tx_add"):
+                st.session_state["rt_num_tx"] += 1
+                st.rerun()
+            if btx_rm.button(
+                "➖ Remove last", use_container_width=True, key="rt_tx_rm",
+                disabled=st.session_state["rt_num_tx"] <= 1,
+            ):
+                st.session_state["rt_num_tx"] -= 1
+                st.rerun()
+            tx_positions = [
+                _render_endpoint_block("tx", i, "Tx")
+                for i in range(st.session_state["rt_num_tx"])
+            ]
 
-    st.subheader("Click target")
-    click_options = (
-        [f"Tx {i}" for i in range(st.session_state["rt_num_tx"])]
-        + [f"Rx {j}" for j in range(st.session_state["rt_num_rx"])]
-    )
-    if st.session_state.get("rt_click_target") not in click_options:
-        st.session_state["rt_click_target"] = click_options[0]
-    st.selectbox(
-        "Coverage 맵 클릭 → 옮길 대상",
-        options=click_options, key="rt_click_target",
-        help="Coverage Map 탭에서 셀을 클릭하면 (X, Y) 가 여기 선택된 단말로 들어갑니다.",
-    )
-
-    st.subheader("Solver")
-    max_depth = st.slider("Max bounces", 1, 5, 3, 1, key="rt_depth")
-    cell_size = st.select_slider(
-        "Coverage cell size (m)",
-        options=[0.5, 1.0, 2.0, 5.0], value=1.0,
-        key="rt_cell",
-    )
+    with ep_right:
+        with st.expander(
+            f"📥 Receivers ({st.session_state['rt_num_rx']})", expanded=False
+        ):
+            brx_add, brx_rm = st.columns(2)
+            if brx_add.button("➕ Add Rx", use_container_width=True, key="rt_rx_add"):
+                st.session_state["rt_num_rx"] += 1
+                st.rerun()
+            if brx_rm.button(
+                "➖ Remove last", use_container_width=True, key="rt_rx_rm",
+                disabled=st.session_state["rt_num_rx"] <= 1,
+            ):
+                st.session_state["rt_num_rx"] -= 1
+                st.rerun()
+            rx_positions = [
+                _render_endpoint_block("rx", j, "Rx")
+                for j in range(st.session_state["rt_num_rx"])
+            ]
     # NOTE: 'show coverage on 3D floor' toggle has moved into the 3D Paths
     # tab itself — it's contextual to that view, not a global solver knob.
 

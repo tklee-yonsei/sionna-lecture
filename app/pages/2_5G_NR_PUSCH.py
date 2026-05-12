@@ -71,47 +71,52 @@ def _run_sweep(channel: str, mcs_index: int, ebno_min: float, ebno_max: float,
 _CHANNEL_LABEL = {"awgn": "AWGN", "cdl-a": "CDL-A (LOS)", "cdl-c": "CDL-C (NLOS, urban)"}
 _PILL_KIND = {"awgn": "good", "cdl-a": "info", "cdl-c": "accent"}
 
-with st.sidebar:
-    st.markdown("### 📐 PUSCH 설정")
-    mcs_label = st.selectbox(
-        "MCS preset",
-        options=list(MCS_PRESETS),
-        index=3,
-        key="pusch_mcs",
-        help="3GPP TS 38.214 Table 5.1.3.1-1. 변조차수와 코드 레이트가 같이 묶여 있습니다.",
-    )
-    mcs_index = MCS_PRESETS[mcs_label]
+with st.container(border=True):
+    st.markdown("**🎛️ 컨트롤**")
+    row1 = st.columns([2.0, 1.4, 1.6])
+    with row1[0]:
+        mcs_label = st.selectbox(
+            "MCS preset",
+            options=list(MCS_PRESETS),
+            index=3,
+            key="pusch_mcs",
+            help="3GPP TS 38.214 Table 5.1.3.1-1. 변조차수와 코드 레이트가 같이 묶여 있습니다.",
+        )
+        mcs_index = MCS_PRESETS[mcs_label]
+    with row1[1]:
+        channel = st.radio(
+            "Channel",
+            options=list(PUSCH_CHANNELS),
+            format_func=_CHANNEL_LABEL.get,
+            index=0,
+            key="pusch_channel",
+            help="AWGN → CDL-A (LOS, easy) → CDL-C (urban NLOS, harder).",
+            horizontal=True,
+        )
+    with row1[2]:
+        ebno_db = st.slider(
+            "Eb/N0 (dB)", min_value=-2.0, max_value=20.0, value=10.0, step=0.5,
+            key="pusch_ebno",
+        )
 
-    st.markdown("### 📡 채널")
-    channel = st.radio(
-        "Channel",
-        options=list(PUSCH_CHANNELS),
-        format_func=_CHANNEL_LABEL.get,
-        index=0,
-        key="pusch_channel",
-        help="AWGN → CDL-A (LOS, easy) → CDL-C (urban NLOS, harder).",
-    )
-    ebno_db = st.slider(
-        "Eb/N0 (dB)", min_value=-2.0, max_value=20.0, value=10.0, step=0.5,
-        key="pusch_ebno",
-    )
-
-    st.markdown("### 🧪 시뮬레이션")
-    batch_size = st.select_slider(
-        "Slots per call",
-        options=[1, 2, 4, 8, 16],
-        value=4,
-        key="pusch_batch",
-        help="한 호출에서 평가하는 PUSCH 슬롯 수. BER 추정 변동성 ↓ · 시간 ↑",
-    )
-    st.write("")
-    sweep_button = st.button(
-        "📉 BER vs Eb/N0 sweep",
-        type="primary",
-        width="stretch",
-        key="pusch_sweep",
-        help="3 채널 × 현재 MCS — 페이딩이 BER을 어떻게 바꾸는지",
-    )
+    row2 = st.columns([2.0, 1.0])
+    with row2[0]:
+        batch_size = st.select_slider(
+            "Slots per call",
+            options=[1, 2, 4, 8, 16],
+            value=4,
+            key="pusch_batch",
+            help="한 호출에서 평가하는 PUSCH 슬롯 수. BER 추정 변동성 ↓ · 시간 ↑",
+        )
+    with row2[1]:
+        st.write("")  # vertical-align with the slider
+        sweep_button = st.button(
+            "📉 BER vs Eb/N0 sweep",
+            type="primary",
+            width="stretch",
+            key="pusch_sweep",
+            help="3 채널 × 현재 MCS — 페이딩이 BER을 어떻게 바꾸는지",
+        )
 
 
 # --- top pills + metrics ----------------------------------------------------

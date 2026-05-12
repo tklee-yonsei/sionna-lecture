@@ -38,25 +38,24 @@ st.markdown("""
 좌측 사이드바에서 페이지를 선택하세요.
 """)
 
-with st.sidebar:
-    st.markdown("### 🛠 환경")
+with st.expander("🛠 실행 환경", expanded=False):
+    env_cols = st.columns(4)
     try:
         import torch
 
-        st.write(f"**PyTorch**: `{torch.__version__}`")
+        env_cols[0].metric("PyTorch", torch.__version__)
         cuda_ok = torch.cuda.is_available()
-        st.write(f"**CUDA available**: `{cuda_ok}`")
+        env_cols[1].metric("CUDA", "ON" if cuda_ok else "OFF")
         if cuda_ok:
-            st.write(f"**GPU**: `{torch.cuda.get_device_name(0)}`")
-            st.write(
-                f"**Capability**: `sm_{torch.cuda.get_device_capability(0)[0]}{torch.cuda.get_device_capability(0)[1]}`"
-            )
+            env_cols[2].metric("GPU", torch.cuda.get_device_name(0))
+            cap = torch.cuda.get_device_capability(0)
+            env_cols[3].metric("Capability", f"sm_{cap[0]}{cap[1]}")
     except Exception as e:
         st.warning(f"PyTorch import 실패: {e}")
 
     try:
         import sionna  # noqa: F401
 
-        st.write(f"**Sionna**: `{sionna.__version__}`")
+        st.caption(f"Sionna `{sionna.__version__}`")
     except Exception as e:
         st.warning(f"Sionna import 실패: {e}")

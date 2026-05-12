@@ -87,59 +87,64 @@ def _run_sweep(
     return res.ebno_db.copy(), res.ber.copy()
 
 
-# --- sidebar: parameters ----------------------------------------------------
+# --- in-page control card ---------------------------------------------------
 
 MOD_CHOICES = [m for m in SUPPORTED_MODULATIONS if m != "256QAM"]
 _CHANNEL_LABEL = {"awgn": "AWGN", "rayleigh-flat": "Rayleigh (flat)"}
 _CODING_LABEL = {"none": "Uncoded", "ldpc": "LDPC R=1/2"}
 
-with st.sidebar:
-    st.markdown("### 📐 신호")
-    modulation = st.selectbox(
-        "Modulation", MOD_CHOICES, index=0, key="modulation",
-        help="QPSK / 16QAM / 64QAM. 차수가 높을수록 비트 효율↑ · 잡음 견딤↓",
-    )
-    coding = st.radio(
-        "Coding",
-        options=list(AVAILABLE_CODING),
-        format_func=_CODING_LABEL.get,
-        index=0,
-        key="coding",
-        help="LDPC R=1/2 = 정보 비트 1024개를 부호어 2048개로 — 5G NR 채택 코드.",
-        horizontal=True,
-    )
+with st.container(border=True):
+    st.markdown("**🎛️ 컨트롤**")
+    row1 = st.columns([1.0, 1.4, 1.0, 2.0])
+    with row1[0]:
+        modulation = st.selectbox(
+            "Modulation", MOD_CHOICES, index=0, key="modulation",
+            help="QPSK / 16QAM / 64QAM. 차수가 높을수록 비트 효율↑ · 잡음 견딤↓",
+        )
+    with row1[1]:
+        coding = st.radio(
+            "Coding",
+            options=list(AVAILABLE_CODING),
+            format_func=_CODING_LABEL.get,
+            index=0,
+            key="coding",
+            help="LDPC R=1/2 = 정보 비트 1024개 → 부호어 2048개. 5G NR 채택 코드.",
+            horizontal=True,
+        )
+    with row1[2]:
+        channel = st.radio(
+            "Channel",
+            options=list(AVAILABLE_CHANNELS),
+            format_func=_CHANNEL_LABEL.get,
+            index=0,
+            key="channel",
+            help="AWGN = 텍스트북 baseline. Rayleigh-flat = SISO block fading + ZF 등화.",
+        )
+    with row1[3]:
+        ebno_db = st.slider(
+            "Eb/N0 (dB)",
+            min_value=-2.0, max_value=20.0, value=8.0, step=0.5,
+            key="ebno_db",
+            help="Eb = 정보 비트 에너지 — coded/uncoded 를 같은 축에서 비교할 수 있도록.",
+        )
 
-    st.markdown("### 📡 채널")
-    channel = st.radio(
-        "Channel",
-        options=list(AVAILABLE_CHANNELS),
-        format_func=_CHANNEL_LABEL.get,
-        index=0,
-        key="channel",
-        help="AWGN = 텍스트북 baseline. Rayleigh-flat = SISO block fading + ZF 등화.",
-    )
-    ebno_db = st.slider(
-        "Eb/N0 (dB)",
-        min_value=-2.0, max_value=20.0, value=8.0, step=0.5,
-        key="ebno_db",
-        help="Eb = 정보 비트 에너지 — coded/uncoded 를 같은 축에서 비교할 수 있도록.",
-    )
-
-    st.markdown("### 🧪 시뮬레이션")
-    num_bits = st.select_slider(
-        "Bits per run",
-        options=[1_000, 10_000, 100_000, 500_000],
-        value=100_000,
-        key="num_bits",
-    )
-    st.write("")
-    sweep_button = st.button(
-        "📉 BER vs Eb/N0 sweep",
-        type="primary",
-        width="stretch",
-        key="run_sweep",
-        help="3 modulations × 2 channels × 2 codings = 12 곡선 비교",
-    )
+    row2 = st.columns([2.0, 1.0])
+    with row2[0]:
+        num_bits = st.select_slider(
+            "Bits per run",
+            options=[1_000, 10_000, 100_000, 500_000],
+            value=100_000,
+            key="num_bits",
+        )
+    with row2[1]:
+        st.write("")  # vertical-align with the slider
+        sweep_button = st.button(
+            "📉 BER vs Eb/N0 sweep",
+            type="primary",
+            width="stretch",
+            key="run_sweep",
+            help="3 modulations × 2 channels × 2 codings = 12 곡선 비교",
+        )
 
 
 # --- top header: context pills ----------------------------------------------
