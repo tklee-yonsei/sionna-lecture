@@ -18,8 +18,9 @@ from src.phy.ber import ber_vs_ebno
 from src.phy.channels import AVAILABLE_CHANNELS
 from src.phy.chains import SUPPORTED_MODULATIONS, simulate_link
 
-
-st.set_page_config(page_title="Link-Level | Sionna Lecture", page_icon="📡", layout="wide")
+st.set_page_config(
+    page_title="Link-Level | Sionna Lecture", page_icon="📡", layout="wide"
+)
 
 st.title("📡 Link-Level 시뮬레이션")
 st.caption("세션 2 — Mapper → AWGN → Demapper, 한 chain 으로 BER 까지")
@@ -27,11 +28,16 @@ st.caption("세션 2 — Mapper → AWGN → Demapper, 한 chain 으로 BER 까�
 
 # --- cached runners ---------------------------------------------------------
 
+
 @st.cache_data(show_spinner=False)
 def _run_point(modulation: str, ebno_db: float, num_bits: int, channel: str):
     """Cache wrapper — keys on (modulation, ebno_db, num_bits, channel)."""
     res = simulate_link(
-        modulation, ebno_db=ebno_db, num_bits=num_bits, channel=channel, seed=0,
+        modulation,
+        ebno_db=ebno_db,
+        num_bits=num_bits,
+        channel=channel,
+        seed=0,
     )
     return {
         "ber": res.ber,
@@ -42,7 +48,14 @@ def _run_point(modulation: str, ebno_db: float, num_bits: int, channel: str):
 
 
 @st.cache_data(show_spinner=False)
-def _run_sweep(modulation: str, channel: str, ebno_min: float, ebno_max: float, num_points: int, bits_per_point: int):
+def _run_sweep(
+    modulation: str,
+    channel: str,
+    ebno_min: float,
+    ebno_max: float,
+    num_points: int,
+    bits_per_point: int,
+):
     res = ber_vs_ebno(
         modulation,
         ebno_db_min=ebno_min,
@@ -67,12 +80,16 @@ with st.sidebar:
         "Channel",
         options=list(AVAILABLE_CHANNELS),
         format_func=_CHANNEL_LABEL.get,
-        index=0, key="channel",
+        index=0,
+        key="channel",
         help="AWGN = 텍스트북 baseline. Rayleigh-flat = SISO block fading + ZF 등화.",
     )
     ebno_db = st.slider(
         "Eb/N0 (dB)",
-        min_value=-2.0, max_value=20.0, value=8.0, step=0.5,
+        min_value=-2.0,
+        max_value=20.0,
+        value=8.0,
+        step=0.5,
         key="ebno_db",
     )
     num_bits = st.select_slider(
@@ -84,7 +101,8 @@ with st.sidebar:
     st.divider()
     sweep_button = st.button(
         "BER vs Eb/N0 sweep",
-        type="primary", width="stretch",
+        type="primary",
+        width="stretch",
         key="run_sweep",
     )
 
@@ -96,7 +114,9 @@ col_left, col_right = st.columns(2)
 with col_left:
     st.subheader(f"Constellation @ {ebno_db:g} dB · {_CHANNEL_LABEL[channel]}")
     if channel == "rayleigh-flat":
-        st.caption("산란된 점들은 등화 *전* 의 fading 효과 — |h| 변화에 따라 진폭이 흔들립니다.")
+        st.caption(
+            "산란된 점들은 등화 *전* 의 fading 효과 — |h| 변화에 따라 진폭이 흔들립니다."
+        )
     point = _run_point(modulation, ebno_db, num_bits, channel)
 
     rx = point["rx"]
@@ -104,14 +124,16 @@ with col_left:
 
     fig = go.Figure()
     fig.add_scatter(
-        x=rx.real, y=rx.imag,
+        x=rx.real,
+        y=rx.imag,
         mode="markers",
         marker=dict(size=4, opacity=0.35, color="#5da9ff"),
         name="rx",
         hoverinfo="skip",
     )
     fig.add_scatter(
-        x=tx_unique.real, y=tx_unique.imag,
+        x=tx_unique.real,
+        y=tx_unique.imag,
         mode="markers",
         marker=dict(size=10, color="#ff6b6b", symbol="x", line=dict(width=2)),
         name="ideal",
@@ -147,7 +169,8 @@ with col_right:
                     ber_floor = np.maximum(ber_arr, 1e-6)
                     is_active = (m == modulation) and (ch == channel)
                     sweep_fig.add_scatter(
-                        x=ebno_arr, y=ber_floor,
+                        x=ebno_arr,
+                        y=ber_floor,
                         mode="lines+markers",
                         name=f"{m} · {_CHANNEL_LABEL[ch]}",
                         line=dict(
@@ -162,7 +185,9 @@ with col_right:
                 margin=dict(l=10, r=10, t=10, b=10),
                 xaxis=dict(title="Eb/N0 (dB)"),
                 yaxis=dict(title="BER", type="log"),
-                legend=dict(yanchor="top", y=0.98, xanchor="right", x=0.98, font=dict(size=10)),
+                legend=dict(
+                    yanchor="top", y=0.98, xanchor="right", x=0.98, font=dict(size=10)
+                ),
             )
             sweep_fig.add_vline(x=ebno_db, line=dict(color="gray", dash="dash"))
             st.plotly_chart(sweep_fig, width="stretch")
