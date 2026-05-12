@@ -23,6 +23,7 @@ from src.phy.ber import ber_vs_ebno  # noqa: E402
 from src.phy.chains import (  # noqa: E402
     AVAILABLE_CODING,
     SUPPORTED_MODULATIONS,
+    _run_uncoded,
     simulate_link,
 )
 from src.phy.channels import AVAILABLE_CHANNELS  # noqa: E402
@@ -378,10 +379,20 @@ with tab_sweep:
 # ===================================================================== Code
 with tab_code:
     st.markdown(
-        "`src/phy/chains.py::simulate_link` — `coding` 인자로 LDPC를 켜고 끕니다."
+        "`simulate_link` 가 분기 + 검증을 담당하는 dispatcher 이고, "
+        "본체 18줄짜리 통신 chain 은 `_run_uncoded` 안에 있습니다."
     )
-    st.code(inspect.getsource(simulate_link), language="python")
-    st.caption(
-        "uncoded 경로는 ~25줄, LDPC 경로는 같은 chain에 `encoder` / `decoder` 두 줄만 추가됩니다 "
-        "(`_run_ldpc` 본체 ~20줄)."
+    code_tab_uncoded, code_tab_dispatch = st.tabs(
+        ["📡 _run_uncoded (chain 본체)", "🔀 simulate_link (dispatcher)"]
     )
+    with code_tab_uncoded:
+        st.code(inspect.getsource(_run_uncoded), language="python")
+        st.caption(
+            "Mapper → channel → Demapper → BER. 본체 약 18줄이 통신 chain 한 사이클의 전부."
+        )
+    with code_tab_dispatch:
+        st.code(inspect.getsource(simulate_link), language="python")
+        st.caption(
+            "`coding` 인자로 `_run_uncoded` 또는 `_run_ldpc` 로 분기. "
+            "LDPC 경로는 같은 chain 에 encoder / decoder 두 줄만 추가됩니다."
+        )

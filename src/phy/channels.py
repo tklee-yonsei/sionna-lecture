@@ -20,7 +20,6 @@ import torch
 
 from sionna.phy.channel import AWGN, FlatFadingChannel
 
-
 AVAILABLE_CHANNELS: tuple[str, ...] = ("awgn", "rayleigh-flat")
 
 
@@ -60,15 +59,20 @@ def apply_channel(
         y = AWGN()(x, no)
         return y, y, no
 
-    # rayleigh-flat — SISO flat block fading, one h per symbol, ZF equalized
-    n = x.shape[-1]
-    x_b = x.reshape(n, 1)
-    channel = FlatFadingChannel(num_tx_ant=1, num_rx_ant=1, return_channel=True)
-    y_b, h = channel(x_b, no)
+    elif name == "rayleigh-flat":
+        # SISO flat block fading, one h per symbol, ZF equalized.
+        n = x.shape[-1]
+        x_b = x.reshape(n, 1)
+        channel = FlatFadingChannel(num_tx_ant=1, num_rx_ant=1, return_channel=True)
+        y_b, h = channel(x_b, no)
 
-    h_flat = h.reshape(-1)
-    y_flat = y_b.reshape(-1)
-    y_eq_flat = y_flat / h_flat
-    no_eq = no / (h_flat.abs() ** 2)
+        h_flat = h.reshape(-1)
+        y_flat = y_b.reshape(-1)
+        y_eq_flat = y_flat / h_flat
+        no_eq = no / (h_flat.abs() ** 2)
 
-    return y_flat.reshape(1, n), y_eq_flat.reshape(1, n), no_eq.reshape(1, n)
+        return y_flat.reshape(1, n), y_eq_flat.reshape(1, n), no_eq.reshape(1, n)
+
+    # _ensure_channel(name) above means we never reach here, but mypy/readers
+    # appreciate the explicit dead branch.
+    raise AssertionError(f"unreachable: {name!r}")
