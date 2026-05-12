@@ -28,8 +28,9 @@ _GLOBAL_CSS = """
 <style>
 /* Keep streamlit's default top header visible so its Deploy / hamburger
    buttons stay clickable in their own region — making it transparent
-   caused click-through issues. We only adjust the body padding. */
-.block-container { padding-top: 1.4rem; padding-bottom: 4rem; }
+   caused click-through issues. The top padding reserves clear space
+   under the toolbar so the hero doesn't crowd up against it. */
+.block-container { padding-top: 3.75rem; padding-bottom: 4rem; }
 
 /* hero banner used by section_hero(). Colors inherit from streamlit's
    theme via `currentColor` so the same banner reads on both light and
