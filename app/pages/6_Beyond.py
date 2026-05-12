@@ -6,13 +6,23 @@
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
+
 import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _ui import apply_style, hero  # noqa: E402
 
 
 st.set_page_config(page_title="Beyond | Sionna Lecture", page_icon="🚀", layout="wide")
+apply_style()
 
-st.title("🚀 더 나아가서")
-st.caption("세션 6 — AI 통합 사례 · 클라우드 분산 시연 · Q&A")
+hero(
+    crumb="세션 6 · DAY 2",
+    title="🚀 더 나아가서",
+    subtitle="AI 통합 사례 · 클라우드 분산 시연 · Q&A",
+)
 
 st.markdown(
     """

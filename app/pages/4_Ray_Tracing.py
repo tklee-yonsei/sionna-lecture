@@ -8,6 +8,7 @@ endpoint only recomputes when its inputs change.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Sequence
 
@@ -15,14 +16,17 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.rt.click import update_for_click
-from src.rt.coverage import compute_coverage
-from src.rt.geometry import extract_scene_geometry, movable_objects
-from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths
-from src.rt.traffic import (
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _ui import apply_style, hero  # noqa: E402
+
+from src.rt.click import update_for_click  # noqa: E402
+from src.rt.coverage import compute_coverage  # noqa: E402
+from src.rt.geometry import extract_scene_geometry, movable_objects  # noqa: E402
+from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths  # noqa: E402
+from src.rt.traffic import (  # noqa: E402
     CarSpec, max_cars_for_road, traffic_pattern,
 )
-from src.rt.trajectory import MovingObject, trace_trajectory
+from src.rt.trajectory import MovingObject, trace_trajectory  # noqa: E402
 
 
 # Tab-stable colour palettes
@@ -40,9 +44,13 @@ def _rx_color(j: int) -> str:
 
 
 st.set_page_config(page_title="Ray Tracing | Sionna Lecture", page_icon="🏙️", layout="wide")
+apply_style()
 
-st.title("🏙️ Sionna RT")
-st.caption("세션 4 — Mitsuba scene · path tracing · coverage map · CIR 추출 · Animation")
+hero(
+    crumb="세션 4 · DAY 2",
+    title="🏙️ Sionna RT",
+    subtitle="Mitsuba scene · path tracing · coverage map · CIR 추출 · animation",
+)
 
 
 # --- session-state defaults & click consumer ------------------------------

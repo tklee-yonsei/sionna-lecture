@@ -34,8 +34,9 @@ def test_link_level_page_renders_title(has_cuda):
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(str(PAGE_PATH)).run()
-    titles = [t.value for t in at.title]
-    assert any("Link-Level" in t for t in titles), titles
+    # Title rendered via app/_ui.py hero — scan markdown blocks too.
+    rendered = " ".join([t.value for t in at.title] + [m.value for m in at.markdown])
+    assert "Link-Level" in rendered, rendered
 
 
 @pytest.mark.gpu
