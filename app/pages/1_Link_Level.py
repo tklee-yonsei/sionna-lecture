@@ -162,8 +162,20 @@ st.write("")
 # --- top metric strip -------------------------------------------------------
 
 point = _run_point(modulation, ebno_db, num_bits, channel, coding)
+# 0 errors → reframe as "below the sampling floor 1/N" rather than literal 0.
+if point["ber"] == 0.0 and point["num_bits"] > 0:
+    ber_display = f"< {1.0 / point['num_bits']:.1e}"
+    ber_help = (
+        f"이번 실행에서 {point['num_bits']:,} 정보비트 중 에러 0개. "
+        "이 샘플 수의 BER 추정 하한 (≈ 1/N) 을 표시합니다. "
+        "더 낮은 Eb/N0 로 가거나 'Bits per run' 을 키우면 실제 BER 값이 잡힙니다."
+    )
+else:
+    ber_display = f"{point['ber']:.2e}"
+    ber_help = None
+
 m_ber, m_bits, m_mod, m_rate = st.columns(4)
-m_ber.metric("BER (info)", f"{point['ber']:.2e}")
+m_ber.metric("BER (info)", ber_display, help=ber_help)
 m_bits.metric("Info bits", f"{point['num_bits']:,}")
 m_mod.metric("Modulation", modulation)
 m_rate.metric(

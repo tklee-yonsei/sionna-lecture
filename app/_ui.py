@@ -26,24 +26,14 @@ PALETTE = {
 
 _GLOBAL_CSS = """
 <style>
-/* The streamlit top toolbar (Deploy button, hamburger menu) sits on a
-   floating bar. We make it transparent so it blends with the page, and
-   reserve right-side room inside the hero so its controls do not
-   collide with the toolbar buttons. */
-[data-testid="stHeader"] {
-    background: transparent;
-    height: 0;
-}
-[data-testid="stToolbar"] {
-    right: 0.6rem;
-}
-
-/* tighter top padding — the hero sits right under the floating toolbar */
-.block-container { padding-top: 1.1rem; padding-bottom: 4rem; }
+/* Keep streamlit's default top header visible so its Deploy / hamburger
+   buttons stay clickable in their own region — making it transparent
+   caused click-through issues. We only adjust the body padding. */
+.block-container { padding-top: 1.4rem; padding-bottom: 4rem; }
 
 /* hero banner used by section_hero(). Colors inherit from streamlit's
-   theme via `currentColor`/`var(--text-color)` so the same banner reads
-   on both light and dark themes. */
+   theme via `currentColor` so the same banner reads on both light and
+   dark themes. */
 .demo-hero {
     background: linear-gradient(135deg,
         rgba(0,114,178,0.16) 0%,
@@ -51,14 +41,8 @@ _GLOBAL_CSS = """
     border: 1px solid currentColor;
     border-color: color-mix(in srgb, currentColor 14%, transparent);
     border-radius: 14px;
-    /* extra top padding + right padding to clear the floating toolbar's
-       Deploy button and hamburger menu (~140px wide on the right) */
-    padding: 1.4rem 11rem 1.25rem 1.4rem;
+    padding: 1.4rem 1.4rem 1.25rem;
     margin-bottom: 1.4rem;
-}
-@media (max-width: 900px) {
-    /* on narrow screens the toolbar wraps elsewhere — drop the reserved gutter */
-    .demo-hero { padding-right: 1.4rem; }
 }
 .demo-hero h1 {
     margin: 0 0 .25rem 0;

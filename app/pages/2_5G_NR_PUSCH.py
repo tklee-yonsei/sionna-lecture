@@ -133,8 +133,19 @@ st.markdown(
 )
 st.write("")
 
+if point["ber"] == 0.0 and point["num_info_bits"] > 0:
+    ber_display = f"< {1.0 / point['num_info_bits']:.1e}"
+    ber_help = (
+        f"이번 batch 에서 {point['num_info_bits']:,} 정보비트 중 에러 0개. "
+        "샘플 수 N 의 BER 추정 하한 (≈ 1/N) 을 표시합니다. "
+        "Slots per call 을 늘리거나 Eb/N0 를 낮춰서 실제 BER 을 잡아보세요."
+    )
+else:
+    ber_display = f"{point['ber']:.2e}"
+    ber_help = None
+
 m_ber, m_rate, m_mod, m_bits = st.columns(4)
-m_ber.metric("BER (info)", f"{point['ber']:.2e}")
+m_ber.metric("BER (info)", ber_display, help=ber_help)
 m_rate.metric("Code rate", f"R ≈ {point['coderate']:.3f}")
 m_mod.metric("Modulation", _mod_name)
 m_bits.metric("Info bits / batch", f"{point['num_info_bits']:,}")
