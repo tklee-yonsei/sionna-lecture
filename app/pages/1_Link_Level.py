@@ -98,7 +98,10 @@ with st.container(border=True):
     row1 = st.columns([1.0, 1.4, 1.0, 2.0])
     with row1[0]:
         modulation = st.selectbox(
-            "Modulation", MOD_CHOICES, index=0, key="modulation",
+            "Modulation",
+            MOD_CHOICES,
+            index=0,
+            key="modulation",
             help="QPSK / 16QAM / 64QAM. 차수가 높을수록 비트 효율↑ · 잡음 견딤↓",
         )
     with row1[1]:
@@ -123,7 +126,10 @@ with st.container(border=True):
     with row1[3]:
         ebno_db = st.slider(
             "Eb/N0 (dB)",
-            min_value=-2.0, max_value=20.0, value=8.0, step=0.5,
+            min_value=-2.0,
+            max_value=20.0,
+            value=8.0,
+            step=0.5,
             key="ebno_db",
             help="Eb = 정보 비트 에너지 — coded/uncoded 를 같은 축에서 비교할 수 있도록.",
         )
@@ -187,11 +193,13 @@ m_rate.metric(
 
 # --- tabs -------------------------------------------------------------------
 
-tab_const, tab_sweep, tab_code = st.tabs([
-    "✦ Constellation",
-    "📉 BER vs Eb/N0",
-    "🧬 Code",
-])
+tab_const, tab_sweep, tab_code = st.tabs(
+    [
+        "✦ Constellation",
+        "📉 BER vs Eb/N0",
+        "🧬 Code",
+    ]
+)
 
 
 # ============================================================== Constellation
@@ -204,17 +212,21 @@ with tab_const:
 
         fig = go.Figure()
         fig.add_scatter(
-            x=rx.real, y=rx.imag,
+            x=rx.real,
+            y=rx.imag,
             mode="markers",
             marker=dict(size=4, opacity=0.35, color=PALETTE["primary"]),
             name="rx",
             hoverinfo="skip",
         )
         fig.add_scatter(
-            x=tx_unique.real, y=tx_unique.imag,
+            x=tx_unique.real,
+            y=tx_unique.imag,
             mode="markers",
             marker=dict(
-                size=11, color=PALETTE["accent"], symbol="x",
+                size=11,
+                color=PALETTE["accent"],
+                symbol="x",
                 line=dict(width=2.5, color=PALETTE["accent"]),
             ),
             name="ideal",
@@ -225,18 +237,27 @@ with tab_const:
             height=460,
             margin=dict(l=10, r=10, t=10, b=10),
             xaxis=dict(
-                title="In-phase (I)", scaleanchor="y",
-                zeroline=True, zerolinecolor="rgba(255,255,255,0.15)",
-                range=[-lim, lim], gridcolor="rgba(255,255,255,0.06)",
+                title="In-phase (I)",
+                scaleanchor="y",
+                zeroline=True,
+                zerolinecolor="rgba(255,255,255,0.15)",
+                range=[-lim, lim],
+                gridcolor="rgba(255,255,255,0.06)",
             ),
             yaxis=dict(
                 title="Quadrature (Q)",
-                zeroline=True, zerolinecolor="rgba(255,255,255,0.15)",
-                range=[-lim, lim], gridcolor="rgba(255,255,255,0.06)",
+                zeroline=True,
+                zerolinecolor="rgba(255,255,255,0.15)",
+                range=[-lim, lim],
+                gridcolor="rgba(255,255,255,0.06)",
             ),
             legend=dict(
-                yanchor="top", y=0.98, xanchor="left", x=0.02,
-                bgcolor="rgba(0,0,0,0.25)", bordercolor=PALETTE["border"],
+                yanchor="top",
+                y=0.98,
+                xanchor="left",
+                x=0.02,
+                bgcolor="rgba(0,0,0,0.25)",
+                bordercolor=PALETTE["border"],
                 borderwidth=1,
             ),
             paper_bgcolor="rgba(0,0,0,0)",
@@ -286,12 +307,21 @@ with tab_sweep:
                 for ch in AVAILABLE_CHANNELS:
                     for co in AVAILABLE_CODING:
                         ebno_arr, ber_arr = _run_sweep(
-                            m, ch, co, -2.0, 16.0, 10, 100_000,
+                            m,
+                            ch,
+                            co,
+                            -2.0,
+                            16.0,
+                            10,
+                            100_000,
                         )
                         ber_floor = np.maximum(ber_arr, 1e-6)
-                        is_active = (m == modulation) and (ch == channel) and (co == coding)
+                        is_active = (
+                            (m == modulation) and (ch == channel) and (co == coding)
+                        )
                         sweep_fig.add_scatter(
-                            x=ebno_arr, y=ber_floor,
+                            x=ebno_arr,
+                            y=ber_floor,
                             mode="lines+markers",
                             name=f"{m} · {_CHANNEL_LABEL[ch]} · {_CODING_LABEL[co]}",
                             line=dict(
@@ -310,14 +340,19 @@ with tab_sweep:
                     gridcolor="rgba(255,255,255,0.06)",
                 ),
                 yaxis=dict(
-                    title="BER", type="log",
+                    title="BER",
+                    type="log",
                     gridcolor="rgba(255,255,255,0.06)",
                 ),
                 legend=dict(
-                    yanchor="top", y=0.98, xanchor="right", x=0.98,
+                    yanchor="top",
+                    y=0.98,
+                    xanchor="right",
+                    x=0.98,
                     font=dict(size=10),
                     bgcolor="rgba(0,0,0,0.35)",
-                    bordercolor=PALETTE["border"], borderwidth=1,
+                    bordercolor=PALETTE["border"],
+                    borderwidth=1,
                 ),
                 paper_bgcolor="rgba(0,0,0,0)",
                 plot_bgcolor="rgba(0,0,0,0)",
