@@ -612,6 +612,129 @@ with tab_cir:
             c2.metric("LOS delay", f"{link.cir_delays_ns[los_idx]:.2f} ns")
             c3.metric("RMS delay spread", f"{rms_delay:.2f} ns")
 
+            # ===== Flat vs frequency-selective =================================
+            st.write("")
+            with st.container(border=True):
+                st.subheader("📊 평탄(flat) vs 출렁임(frequency-selective)")
+                st.markdown(
+                    "**핵심**: CIR 자체만 보고는 채널이 평탄한지 출렁이는지 결정 안 됩니다. "
+                    "**신호 대역폭과 비교** 해서 결정돼요."
+                )
+                st.latex(
+                    r"\text{delay spread } \sigma_\tau \;\;(\text{RMS, ns}), \qquad "
+                    r"\text{coherence BW } B_c \approx \frac{1}{\sigma_\tau}"
+                )
+                st.markdown(
+                    "- 신호 BW ≪ $B_c$ → **flat** (대역 안에서 |H(f)| 거의 일정)\n"
+                    "- 신호 BW ≫ $B_c$ → **frequency-selective** (대역 안에 dip / fade 발생)\n"
+                    "- 같은 CIR 이라도 **어떤 시스템으로 보느냐에 따라** 평탄해 보이기도, 출렁이기도 합니다."
+                )
+
+                # coherence bandwidth — using the simplest rule of thumb Bc ≈ 1/στ
+                rms_delay_s = rms_delay * 1e-9
+                Bc_hz = 1.0 / rms_delay_s if rms_delay_s > 0 else np.inf
+                Bc_mhz = Bc_hz / 1e6
+
+                _BW_PRESETS = {
+                    "narrow tone (1 MHz)": 1e6,
+                    "LTE (20 MHz)": 20e6,
+                    "5G NR (100 MHz)": 100e6,
+                    "mmWave (400 MHz)": 400e6,
+                }
+                bw_label = st.select_slider(
+                    "신호 대역폭으로 채널 보기",
+                    options=list(_BW_PRESETS),
+                    value="5G NR (100 MHz)",
+                    key="rt_bw_view",
+                    help="같은 CIR 을 이 BW 의 신호가 본다고 가정했을 때 |H(f)|.",
+                )
+                bw_hz = _BW_PRESETS[bw_label]
+
+                # Compute H(f) across the chosen bandwidth, centred at 0 baseband
+                a = link.cir_amplitudes
+                tau = link.cir_delays_s
+                # subtract LOS delay so the "centre" of the impulse response is at 0
+                tau0 = tau - tau[los_idx]
+                num_f = 1024
+                f = np.linspace(-bw_hz / 2, bw_hz / 2, num_f)
+                H = np.sum(
+                    a[None, :] * np.exp(-1j * 2 * np.pi * f[:, None] * tau0[None, :]),
+                    axis=1,
+                )
+                H_db = 20 * np.log10(np.maximum(np.abs(H), 1e-12))
+                # normalize so the band-centre is 0 dB for easier reading
+                H_db = H_db - np.max(H_db)
+
+                peak_to_trough = float(H_db.max() - H_db.min())
+                verdict = (
+                    "flat (≲ 3 dB)" if peak_to_trough <= 3.0
+                    else "약한 selectivity (3-10 dB)" if peak_to_trough <= 10.0
+                    else "강한 frequency-selective (> 10 dB)"
+                )
+
+                fig = go.Figure()
+                fig.add_trace(go.Scatter(
+                    x=f / 1e6, y=H_db, mode="lines",
+                    line=dict(color="#0072B2", width=2),
+                    hovertemplate="f=%{x:.2f} MHz<br>|H|=%{y:.1f} dB<extra></extra>",
+                    showlegend=False,
+                ))
+                # 3 dB threshold for flat
+                fig.add_hrect(
+                    y0=-3, y1=0,
+                    fillcolor="rgba(0,158,115,0.15)", line_width=0,
+                    annotation_text="flat zone (±3 dB)",
+                    annotation_position="top right",
+                )
+                fig.update_layout(
+                    height=340, margin=dict(l=10, r=10, t=10, b=10),
+                    xaxis=dict(title="frequency offset (MHz)",
+                               gridcolor="rgba(128,128,128,0.15)"),
+                    yaxis=dict(title="|H(f)| (dB, peak-normalized)",
+                               gridcolor="rgba(128,128,128,0.15)"),
+                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                )
+                st.plotly_chart(fig, width="stretch", key="rt_hf_chart")
+
+                mA, mB, mC = st.columns(3)
+                mA.metric("Coherence BW $B_c$", f"{Bc_mhz:.1f} MHz",
+                          help="$B_c \\approx 1/\\sigma_\\tau$ — 채널이 거의 평탄한 폭의 단순 추정")
+                mB.metric("|H(f)| peak-to-trough", f"{peak_to_trough:.1f} dB",
+                          help="이 BW 안에서 가장 강한 주파수 vs 가장 약한 주파수의 차이")
+                mC.metric("판정", verdict)
+
+                # BW-vs-Bc table
+                st.markdown("**같은 채널, 다른 시스템:**")
+                rows = []
+                for lbl, b in _BW_PRESETS.items():
+                    ratio = b / Bc_hz if np.isfinite(Bc_hz) else 0.0
+                    if ratio < 0.1:
+                        v = "✅ flat"
+                    elif ratio < 1.0:
+                        v = "🟡 거의 flat"
+                    elif ratio < 3.0:
+                        v = "🟠 경계 — 약한 selectivity"
+                    else:
+                        v = "🔴 selective"
+                    rows.append(
+                        f"| {lbl} | {b/1e6:.0f} MHz | {ratio:.2f}× | {v} |"
+                    )
+                st.markdown(
+                    "| 시스템 | 대역폭 | BW / $B_c$ | 결과 |\n"
+                    "|:---|:---|:---|:---|\n" + "\n".join(rows)
+                )
+
+                st.markdown("##### 그래서 OFDM 이 하는 일")
+                st.markdown(
+                    "5G NR 100 MHz 채널을 그대로 single-carrier 로 쓰면 selective → ISI 발생. "
+                    "OFDM 은 이걸 **15/30/60/120 kHz 의 부반송파 ~수천 개** 로 쪼갬. "
+                    "각 부반송파의 폭이 $B_c$ 보다 훨씬 좁으므로 그 안에서는 H 가 *flat* → "
+                    "**부반송파별로 단일 곱셈만** 으로 등화 끝.  \n"
+                    f"→ 이 CIR 의 경우, 15 kHz 부반송파의 폭 / $B_c$ ≈ "
+                    f"{15e3 / Bc_hz:.4f} ⇒ 부반송파 한 칸 안에서 완전히 flat. "
+                    "이게 5G NR 의 numerology 가 작동하는 본질입니다."
+                )
+
 
 # ============================================================== Animation
 
