@@ -16,6 +16,10 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+    # PyTorch DataLoader workers share preloaded tensors via /dev/shm. Docker's
+    # default 64 MB is far too small — bump to 8 GB so multi-worker training
+    # doesn't fail with "unable to allocate shared memory".
+    shm_size: "8gb"
     ports:
       - "8501:8501"
     volumes:

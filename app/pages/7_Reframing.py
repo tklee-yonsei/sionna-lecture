@@ -270,6 +270,176 @@ with st.container(border=True):
     )
 
 
+# === 🧠 학습된 RadioUNet 추론 시연 ==========================================
+
+WEIGHTS_PATH = Path(__file__).resolve().parent.parent.parent / "assets" / "radiounet.pt"
+DATASET_ROOT = Path(__file__).resolve().parent.parent.parent / "assets" / "radiomapseer"
+
+
+@st.cache_resource(show_spinner=False)
+def _load_model(weights_path: str):
+    """Load weights once per session."""
+    import torch
+    from src.ml.radiounet import RadioUNet, load_weights
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = RadioUNet(base=32).to(device)
+    load_weights(model, weights_path, device=device)
+    return model, device
+
+
+@st.cache_data(show_spinner=False)
+def _list_val_samples(_paths_str: str, val_ratio: float = 0.1, seed: int = 42):
+    """Same val split the training script uses, but cached for snappy UI."""
+    from src.ml.radiomapseer import enumerate_samples, find_dataset, train_val_split
+    paths = find_dataset(Path(_paths_str))
+    all_samples = enumerate_samples(paths)
+    _, val_samples = train_val_split(all_samples, val_ratio=val_ratio, seed=seed)
+    return paths, val_samples
+
+
+with st.container(border=True):
+    st.subheader("🧠 학습된 RadioUNet 으로 라이브 추론")
+
+    weights_exist = WEIGHTS_PATH.exists()
+    dataset_exists = DATASET_ROOT.exists()
+
+    if not weights_exist or not dataset_exists:
+        st.warning(
+            "이 시연을 돌리려면 **(1)** RadioMapSeer 다운로드 + "
+            "**(2)** RadioUNet 학습 이 미리 완료되어 있어야 합니다."
+        )
+        st.markdown(
+            "GPU 머신에서 한 번만 실행하시면 weight 가 `assets/radiounet.pt` 로 저장됩니다:"
+        )
+        st.code(
+            "# 1) 데이터셋 다운로드 (~3 GB, 첫 1회만)\n"
+            "python scripts/download_radiomapseer.py\n\n"
+            "# 2) 학습 — RTX 3090 기준 ~30 분\n"
+            "python scripts/train_radiounet.py --epochs 30 --batch 16\n",
+            language="bash",
+        )
+        st.markdown(
+            "현재 상태:\n"
+            f"- 데이터셋 `assets/radiomapseer/` : "
+            f"{'✅ 준비됨' if dataset_exists else '❌ 없음'}\n"
+            f"- 가중치 `assets/radiounet.pt` : "
+            f"{'✅ 준비됨' if weights_exist else '❌ 없음'}"
+        )
+    else:
+        try:
+            paths, val_samples = _list_val_samples(str(DATASET_ROOT))
+        except Exception as exc:
+            st.error(f"데이터셋 로드 실패: {exc}")
+            val_samples = []
+            paths = None
+
+        if not val_samples:
+            st.info("검증 셋이 비어 있습니다. 학습 시 `--max-samples` 가 너무 작았을 수 있어요.")
+        else:
+            sample_idx = st.slider(
+                "검증 샘플 인덱스", 0, len(val_samples) - 1, 0,
+                key="rui_sample_idx",
+                help=(
+                    f"학습 시 본 적 없는 {len(val_samples):,} 개의 validation 샘플 중 하나를 골라 "
+                    "U-Net 으로 추론합니다."
+                ),
+            )
+            sample = val_samples[sample_idx]
+
+            from src.ml.radiomapseer import (
+                load_antenna_position, load_building_map, load_coverage_map,
+            )
+            from src.ml.radiounet import infer
+
+            try:
+                building = load_building_map(paths, sample.map_id)
+                tx_yx = load_antenna_position(paths, sample)
+                ground_truth = load_coverage_map(paths, sample)
+            except Exception as exc:
+                st.error(f"샘플 로드 실패: {exc}")
+                building = ground_truth = None
+                tx_yx = (0, 0)
+
+            if building is not None:
+                try:
+                    model, device = _load_model(str(WEIGHTS_PATH))
+                except Exception as exc:
+                    st.error(f"가중치 로드 실패: {exc}")
+                    model = None
+                    device = "cpu"
+
+                if model is not None:
+                    pred, elapsed_ms = infer(model, building, tx_yx, device=device)
+
+                    error = pred - ground_truth
+                    mae = float(np.abs(error).mean())
+                    nmse_db = 10.0 * np.log10(
+                        max(float((error ** 2).mean()) / max(float((ground_truth ** 2).mean()), 1e-12), 1e-12)
+                    )
+
+                    # 4-panel comparison
+                    fig = make_subplots(
+                        rows=1, cols=4,
+                        subplot_titles=(
+                            "Input: Buildings + Tx", "Ground truth (Sionna RT)",
+                            "RadioUNet prediction", "Error (pred − GT)",
+                        ),
+                        horizontal_spacing=0.04,
+                    )
+                    # 1) input with Tx overlay
+                    fig.add_trace(go.Heatmap(
+                        z=building,
+                        colorscale=[[0, "rgba(0,0,0,0.04)"], [1, PALETTE["primary"]]],
+                        showscale=False,
+                        hovertemplate="pixel (%{x}, %{y})<br>building=%{z:.2f}<extra></extra>",
+                    ), row=1, col=1)
+                    fig.add_trace(go.Scatter(
+                        x=[tx_yx[1]], y=[tx_yx[0]],
+                        mode="markers",
+                        marker=dict(size=10, color=PALETTE["accent"], symbol="diamond",
+                                     line=dict(width=1.5, color="white")),
+                        showlegend=False, hoverinfo="skip",
+                    ), row=1, col=1)
+                    # 2-4) coverage panels
+                    common_kwargs = dict(
+                        colorscale="Viridis", zmin=0.0, zmax=1.0, showscale=False,
+                    )
+                    fig.add_trace(go.Heatmap(z=ground_truth, **common_kwargs,
+                                              hovertemplate="GT=%{z:.3f}<extra></extra>"),
+                                   row=1, col=2)
+                    fig.add_trace(go.Heatmap(z=pred, **common_kwargs,
+                                              hovertemplate="pred=%{z:.3f}<extra></extra>"),
+                                   row=1, col=3)
+                    err_lim = float(np.abs(error).max()) or 1e-3
+                    fig.add_trace(go.Heatmap(
+                        z=error, colorscale="RdBu",
+                        zmid=0, zmin=-err_lim, zmax=err_lim, showscale=False,
+                        hovertemplate="error=%{z:+.3f}<extra></extra>",
+                    ), row=1, col=4)
+
+                    for c in (1, 2, 3, 4):
+                        fig.update_xaxes(visible=False, row=1, col=c)
+                        fig.update_yaxes(visible=False, row=1, col=c,
+                                         scaleanchor=f"x{c}", autorange="reversed")
+                    fig.update_layout(
+                        height=300, margin=dict(l=10, r=10, t=40, b=10),
+                        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                    )
+                    st.plotly_chart(fig, width="stretch")
+
+                    m1, m2, m3, m4 = st.columns(4)
+                    m1.metric("Inference time", f"{elapsed_ms:.1f} ms",
+                              help=f"Device: {device}. Sionna RT 로 같은 결과를 내려면 수 초.")
+                    m2.metric("MAE (정규화 dB 공간)", f"{mae:.4f}")
+                    m3.metric("NMSE", f"{nmse_db:+.2f} dB")
+                    m4.metric("Map ID / Tx ID", f"{sample.map_id} / {sample.tx_id}")
+                    st.caption(
+                        f"학습된 U-Net 이 본 적 없는 validation 샘플에서 추론. "
+                        f"Ground truth = 데이터셋 원 coverage map (Sionna 류 RT 시뮬레이터 결과). "
+                        f"Error 패널의 흰색 영역 = 잘 맞은 곳, 빨강/파랑 = 과대/과소 추정."
+                    )
+
+
 # === ⑥ 다른 reframing 사례들 ================================================
 
 with st.container(border=True):

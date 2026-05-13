@@ -16,6 +16,14 @@ htmlcov/
 assets/precomputed/
 assets/blender_renders/
 
+# RadioUNet pipeline artifacts — produced on ou (GPU), must not be wiped
+# by `rsync --delete` when the local repo doesn't have them
+assets/radiomapseer/
+assets/radiomapseer.zip
+assets/radiounet.pt
+assets/radiounet_train_log.json
+assets/radiounet_train.log
+
 # .blend files are large; keep local only unless explicitly synced
 *.blend
 *.blend1
