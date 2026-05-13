@@ -1,54 +1,64 @@
+import sys
+from pathlib import Path
+
 import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _ui import apply_style, hero
 
 st.set_page_config(
     page_title="Sionna Lecture",
     page_icon="📡",
     layout="wide",
 )
+apply_style()
 
-st.title("📡 Sionna 활용 강의")
-st.caption("통신 수업 수강 대학원생 대상 · 6시간 (3h × 2)")
-
-st.markdown(
-    """
-    ## 강의 개요
-
-    Sionna 2.x 를 활용한 **통신 시뮬레이션 도구 시연** 강의입니다.
-    이론보다 *어떤 도구를 쓰면 무엇까지 가능한가* 에 초점을 둡니다.
-
-    ## 6시간 로드맵
-
-    ### Day 1 — Sionna 사용법과 결과 보기
-    1. **Link-Level** — Mapper / Channel / Demapper, 5G NR PUSCH 한 사이클
-    2. **Visualization** — Constellation, BER vs SNR sweep, CIR 시각화
-
-    ### Day 2 — Sionna RT 와 Blender 시각화
-    3. **Ray Tracing** — Mitsuba scene, path tracing, coverage map
-    4. **Blender Gallery** — RT 결과의 발표용 시각화 모음
-    5. **Beyond** — AI 통합 사례, 클라우드 분산 시연, Q&A
-
-    ---
-    좌측 사이드바에서 페이지를 선택하세요.
-    """
+hero(
+    crumb="Day 1 · 통신 수업 수강 대학원생 대상",
+    title="📡 Sionna 활용 강의",
+    subtitle="Sionna 2.x — 어떤 도구를 쓰면 어디까지 갈 수 있는가",
 )
 
-with st.sidebar:
-    st.subheader("환경")
+st.markdown("""
+## 로드맵
+
+#### 세션 2 — Sionna PHY · 사용법과 결과 보기
+1. **Link-Level** — Mapper / Channel / Demapper + LDPC R=1/2
+2. **Step by Step** — 비트 → 심볼 → LLR → 비트, 한 스텝씩
+3. **Channel Models** — AWGN · Rayleigh-flat 가 신호에 무엇을 하나
+4. **5G NR PUSCH** — 표준 한 사이클 (AWGN · CDL-A · CDL-C)
+5. **Visualization** — Eye diagram, CIR, publication-grade matplotlib
+
+#### 세션 4 — Sionna RT · 광선 추적
+6. **Ray Tracing** — Mitsuba scene, path tracing, coverage map (+ fast 2D approx)
+7. **Reframing** — 통신 문제를 ML 문제로 — RadioUNet 류의 image-to-image
+8. **Blender Gallery** — 텍스처드 렌더링
+
+#### 세션 6 — 마무리
+9. **Beyond** — 더 나아가서
+
+---
+좌측 사이드바에서 페이지를 선택하세요.
+""")
+
+with st.expander("🛠 실행 환경", expanded=False):
+    env_cols = st.columns(4)
     try:
         import torch
 
-        st.write(f"**PyTorch**: `{torch.__version__}`")
+        env_cols[0].metric("PyTorch", torch.__version__)
         cuda_ok = torch.cuda.is_available()
-        st.write(f"**CUDA available**: `{cuda_ok}`")
+        env_cols[1].metric("CUDA", "ON" if cuda_ok else "OFF")
         if cuda_ok:
-            st.write(f"**GPU**: `{torch.cuda.get_device_name(0)}`")
-            st.write(f"**Capability**: `sm_{torch.cuda.get_device_capability(0)[0]}{torch.cuda.get_device_capability(0)[1]}`")
+            env_cols[2].metric("GPU", torch.cuda.get_device_name(0))
+            cap = torch.cuda.get_device_capability(0)
+            env_cols[3].metric("Capability", f"sm_{cap[0]}{cap[1]}")
     except Exception as e:
         st.warning(f"PyTorch import 실패: {e}")
 
     try:
         import sionna  # noqa: F401
 
-        st.write(f"**Sionna**: `{sionna.__version__}`")
+        st.caption(f"Sionna `{sionna.__version__}`")
     except Exception as e:
         st.warning(f"Sionna import 실패: {e}")

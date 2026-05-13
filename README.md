@@ -28,7 +28,7 @@ make port
 다른 명령:
 
 | 명령 | 설명 |
-|------|------|
+| ------ | ------ |
 | `make logs` | streamlit 로그 tail |
 | `make ps` | 컨테이너 상태 |
 | `make ssh` | 컨테이너 안 bash |
@@ -38,7 +38,7 @@ make port
 ## 디렉토리
 
 | 경로 | 역할 |
-|------|------|
+| ------ | ------ |
 | `app/` | Streamlit 데모 — 강의장에서 화면에 보이는 표면 |
 | `src/` | 정리된 Sionna 활용 코드 (학생들이 강의 후 들여다볼 자산) |
 | `blender/` | Blender 트랙 — 별도 워크플로우, 결과만 갤러리에 노출 |
@@ -49,12 +49,9 @@ make port
 
 ## 강의 구성
 
-### Day 1 — Sionna 사용법과 결과 보기 (3h)
+### Sionna 사용법과 결과 보기 (3h)
+
 1. **세션 1** — Sionna 입문, 모듈 구조, 환경
 2. **세션 2** (page `1_Link_Level`) — Mapper / Channel / Demapper, 5G NR PUSCH
 3. **세션 3** (page `2_Visualization`) — Constellation, BER sweep, CIR
-
-### Day 2 — RT 와 Blender 시각화 (3h)
 4. **세션 4** (page `3_Ray_Tracing`) — Mitsuba scene, path tracing, coverage map
-5. **세션 5** (page `4_Blender_Gallery`) — Sionna RT → Blender 발표용 시각화
-6. **세션 6** (page `5_Beyond`) — AI 사례 + 클라우드 분산 + Q&A

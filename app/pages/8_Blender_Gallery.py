@@ -7,15 +7,23 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import streamlit as st
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _ui import apply_style, hero  # noqa: E402
+
 
 st.set_page_config(page_title="Blender Gallery | Sionna Lecture", page_icon="🎨", layout="wide")
+apply_style()
 
-st.title("🎨 Blender 갤러리")
-st.caption("세션 5 — Sionna RT 결과의 발표용 시각화 (강의의 메인 색깔)")
+hero(
+    crumb="세션 5 · DAY 2",
+    title="🎨 Blender 갤러리",
+    subtitle="Sionna RT 결과의 발표용 시각화 — 강의의 메인 색깔",
+)
 
 st.markdown(
     """

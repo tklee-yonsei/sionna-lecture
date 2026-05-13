@@ -28,5 +28,7 @@ def test_home_page_shows_lecture_title():
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(str(HOME_PATH)).run()
-    titles = [t.value for t in at.title]
-    assert any("Sionna" in t for t in titles), f"unexpected titles: {titles}"
+    # Title is rendered via the custom HTML hero (see app/_ui.py), so we
+    # scan markdown blocks instead of `at.title`.
+    rendered = " ".join([t.value for t in at.title] + [m.value for m in at.markdown])
+    assert "Sionna" in rendered, f"'Sionna' not found in: {rendered!r}"

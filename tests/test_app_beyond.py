@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 
-PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "5_Beyond.py"
+PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "9_Beyond.py"
 
 
 def test_beyond_page_runs_without_exception():
@@ -37,5 +37,6 @@ def test_beyond_page_renders_session_title():
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(str(PAGE_PATH)).run()
-    titles = [t.value for t in at.title]
-    assert any("더 나아가서" in t or "Beyond" in t for t in titles), titles
+    # Title rendered via app/_ui.py hero — scan markdown blocks too.
+    rendered = " ".join([t.value for t in at.title] + [m.value for m in at.markdown])
+    assert "더 나아가서" in rendered or "Beyond" in rendered, rendered

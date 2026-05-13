@@ -7,6 +7,8 @@ Pure CPU page (no Sionna call) so it stays snappy regardless of GPU load.
 from __future__ import annotations
 
 import io
+import sys
+from pathlib import Path
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -15,15 +17,22 @@ import scipy.special as sp
 import streamlit as st
 from plotly.subplots import make_subplots
 
-from src.viz.channel_response import EXAMPLE_CIRS, frequency_response
-from src.viz.eye_diagram import generate_eye_diagram
-from src.viz.style import PUBLICATION_RC, publication_style
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _ui import apply_style, hero  # noqa: E402
+
+from src.viz.channel_response import EXAMPLE_CIRS, frequency_response  # noqa: E402
+from src.viz.eye_diagram import generate_eye_diagram  # noqa: E402
+from src.viz.style import PUBLICATION_RC, publication_style  # noqa: E402
 
 
 st.set_page_config(page_title="Visualization | Sionna Lecture", page_icon="📊", layout="wide")
+apply_style()
 
-st.title("📊 결과 시각화")
-st.caption("세션 3 — 통신 연구에서 자주 쓰는 그림들")
+hero(
+    crumb="세션 3 · DAY 1",
+    title="📊 결과 시각화",
+    subtitle="통신 연구에서 자주 쓰는 그림들 — eye diagram, CIR, 그리고 publication-grade matplotlib",
+)
 
 
 # --- cached compute --------------------------------------------------------

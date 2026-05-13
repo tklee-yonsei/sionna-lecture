@@ -8,6 +8,7 @@ endpoint only recomputes when its inputs change.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import Sequence
 
@@ -15,14 +16,18 @@ import numpy as np
 import plotly.graph_objects as go
 import streamlit as st
 
-from src.rt.click import update_for_click
-from src.rt.coverage import compute_coverage
-from src.rt.geometry import extract_scene_geometry, movable_objects
-from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths
-from src.rt.traffic import (
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from _ui import apply_style, hero  # noqa: E402
+
+from src.rt.click import update_for_click  # noqa: E402
+from src.rt.coverage import compute_coverage  # noqa: E402
+from src.rt.fast_coverage import fast_coverage  # noqa: E402
+from src.rt.geometry import extract_scene_geometry, movable_objects  # noqa: E402
+from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths  # noqa: E402
+from src.rt.traffic import (  # noqa: E402
     CarSpec, max_cars_for_road, traffic_pattern,
 )
-from src.rt.trajectory import MovingObject, trace_trajectory
+from src.rt.trajectory import MovingObject, trace_trajectory  # noqa: E402
 
 
 # Tab-stable colour palettes
@@ -40,9 +45,13 @@ def _rx_color(j: int) -> str:
 
 
 st.set_page_config(page_title="Ray Tracing | Sionna Lecture", page_icon="🏙️", layout="wide")
+apply_style()
 
-st.title("🏙️ Sionna RT")
-st.caption("세션 4 — Mitsuba scene · path tracing · coverage map · CIR 추출 · Animation")
+hero(
+    crumb="세션 4 · DAY 2",
+    title="🏙️ Sionna RT",
+    subtitle="Mitsuba scene · path tracing · coverage map · CIR 추출 · animation",
+)
 
 
 # --- session-state defaults & click consumer ------------------------------
@@ -172,58 +181,79 @@ def _render_endpoint_block(prefix: str, idx: int, label: str) -> tuple[float, fl
     return (x, y, z)
 
 
-with st.sidebar:
-    st.subheader("Scene")
-    scene_name = st.selectbox(
-        "Bundled scene",
-        list(AVAILABLE_SCENES),
-        format_func=lambda n: AVAILABLE_SCENES[n],
-        index=0, key="rt_scene",
-    )
-    freq_ghz = st.slider("Frequency (GHz)", 1.0, 60.0, 3.5, 0.5, key="rt_freq")
+with st.container(border=True):
+    st.markdown("**🎛️ 컨트롤**")
+    top = st.columns([1.4, 1.2, 1.4])
+    with top[0]:
+        scene_name = st.selectbox(
+            "Bundled scene",
+            list(AVAILABLE_SCENES),
+            format_func=lambda n: AVAILABLE_SCENES[n],
+            index=0, key="rt_scene",
+        )
+    with top[1]:
+        freq_ghz = st.slider("Frequency (GHz)", 1.0, 60.0, 3.5, 0.5, key="rt_freq")
+    with top[2]:
+        click_options = (
+            [f"Tx {i}" for i in range(st.session_state["rt_num_tx"])]
+            + [f"Rx {j}" for j in range(st.session_state["rt_num_rx"])]
+        )
+        if st.session_state.get("rt_click_target") not in click_options:
+            st.session_state["rt_click_target"] = click_options[0]
+        st.selectbox(
+            "Coverage 클릭 → 옮길 대상",
+            options=click_options, key="rt_click_target",
+            help="Coverage Map 탭에서 셀을 클릭하면 (X, Y) 가 여기 선택된 단말로 들어갑니다.",
+        )
 
-    st.subheader(f"Transmitters ({st.session_state['rt_num_tx']})")
-    btx_add, btx_rm = st.columns(2)
-    if btx_add.button("➕ Add Tx", use_container_width=True, key="rt_tx_add"):
-        st.session_state["rt_num_tx"] += 1
-        st.rerun()
-    if btx_rm.button("➖ Remove last", use_container_width=True, key="rt_tx_rm",
-                     disabled=st.session_state["rt_num_tx"] <= 1):
-        st.session_state["rt_num_tx"] -= 1
-        st.rerun()
-    tx_positions = [_render_endpoint_block("tx", i, "Tx") for i in range(st.session_state["rt_num_tx"])]
+    solver = st.columns([1, 1])
+    with solver[0]:
+        max_depth = st.slider("Max bounces", 1, 5, 3, 1, key="rt_depth")
+    with solver[1]:
+        cell_size = st.select_slider(
+            "Coverage cell size (m)",
+            options=[0.5, 1.0, 2.0, 5.0], value=1.0,
+            key="rt_cell",
+        )
 
-    st.subheader(f"Receivers ({st.session_state['rt_num_rx']})")
-    brx_add, brx_rm = st.columns(2)
-    if brx_add.button("➕ Add Rx", use_container_width=True, key="rt_rx_add"):
-        st.session_state["rt_num_rx"] += 1
-        st.rerun()
-    if brx_rm.button("➖ Remove last", use_container_width=True, key="rt_rx_rm",
-                     disabled=st.session_state["rt_num_rx"] <= 1):
-        st.session_state["rt_num_rx"] -= 1
-        st.rerun()
-    rx_positions = [_render_endpoint_block("rx", j, "Rx") for j in range(st.session_state["rt_num_rx"])]
+    ep_left, ep_right = st.columns(2)
+    with ep_left:
+        with st.expander(
+            f"📡 Transmitters ({st.session_state['rt_num_tx']})", expanded=False
+        ):
+            btx_add, btx_rm = st.columns(2)
+            if btx_add.button("➕ Add Tx", use_container_width=True, key="rt_tx_add"):
+                st.session_state["rt_num_tx"] += 1
+                st.rerun()
+            if btx_rm.button(
+                "➖ Remove last", use_container_width=True, key="rt_tx_rm",
+                disabled=st.session_state["rt_num_tx"] <= 1,
+            ):
+                st.session_state["rt_num_tx"] -= 1
+                st.rerun()
+            tx_positions = [
+                _render_endpoint_block("tx", i, "Tx")
+                for i in range(st.session_state["rt_num_tx"])
+            ]
 
-    st.subheader("Click target")
-    click_options = (
-        [f"Tx {i}" for i in range(st.session_state["rt_num_tx"])]
-        + [f"Rx {j}" for j in range(st.session_state["rt_num_rx"])]
-    )
-    if st.session_state.get("rt_click_target") not in click_options:
-        st.session_state["rt_click_target"] = click_options[0]
-    st.selectbox(
-        "Coverage 맵 클릭 → 옮길 대상",
-        options=click_options, key="rt_click_target",
-        help="Coverage Map 탭에서 셀을 클릭하면 (X, Y) 가 여기 선택된 단말로 들어갑니다.",
-    )
-
-    st.subheader("Solver")
-    max_depth = st.slider("Max bounces", 1, 5, 3, 1, key="rt_depth")
-    cell_size = st.select_slider(
-        "Coverage cell size (m)",
-        options=[0.5, 1.0, 2.0, 5.0], value=1.0,
-        key="rt_cell",
-    )
+    with ep_right:
+        with st.expander(
+            f"📥 Receivers ({st.session_state['rt_num_rx']})", expanded=False
+        ):
+            brx_add, brx_rm = st.columns(2)
+            if brx_add.button("➕ Add Rx", use_container_width=True, key="rt_rx_add"):
+                st.session_state["rt_num_rx"] += 1
+                st.rerun()
+            if brx_rm.button(
+                "➖ Remove last", use_container_width=True, key="rt_rx_rm",
+                disabled=st.session_state["rt_num_rx"] <= 1,
+            ):
+                st.session_state["rt_num_rx"] -= 1
+                st.rerun()
+            rx_positions = [
+                _render_endpoint_block("rx", j, "Rx")
+                for j in range(st.session_state["rt_num_rx"])
+            ]
     # NOTE: 'show coverage on 3D floor' toggle has moved into the 3D Paths
     # tab itself — it's contextual to that view, not a global solver knob.
 
@@ -446,16 +476,52 @@ with tab_paths:
 # =============================================================== Coverage
 
 with tab_cov:
+    method = st.radio(
+        "Compute method",
+        options=["Sionna RT (정확, 수~수십초)", "Fast 2D approximation (RadioUNet-style, ms)"],
+        horizontal=True, key="rt_cov_method",
+        help=(
+            "Sionna RT = path tracing (정확). Fast 2D = building bounding-box "
+            "+ LOS ray-cast 으로 만든 image-domain heuristic — RadioUNet 같은 "
+            "학습 모델이 ms 안에 출력하는 결과의 placeholder."
+        ),
+    )
+    use_fast = method.startswith("Fast")
+
     cov = _coverage(scene_name, tx_positions_t, max_depth, freq_hz, (cell_size, cell_size))
 
+    if use_fast:
+        # Build building vertex list from the cached scene mesh and run the
+        # image-domain heuristic over the *same* extent as Sionna RT for an
+        # apples-to-apples comparison.
+        buildings_meta, _ = _scene_mesh(scene_name)
+        building_vertices = [b["v"] for b in buildings_meta]
+        fast = fast_coverage(
+            building_vertices=building_vertices,
+            tx_positions=list(tx_positions_t),
+            extent=cov.extent,
+            cell_size_m=float(cell_size),
+            frequency_hz=freq_hz,
+        )
+        st.info(
+            f"⚡ Fast 2D approximation 완료 — **{fast.elapsed_ms:.1f} ms**. "
+            "RadioUNet 같은 학습 모델이 같은 입출력 자리에서 더 빠르고 *덜 거친* "
+            "근사를 낼 수 있습니다 (학습 데이터가 충분하다면). "
+            "이 placeholder 는 bounding-box 빌딩 + 직선 LOS 만 보고, 회절·반사 무시."
+        )
+
     view_options = ["Best server (max)"] + [f"Tx {i} only" for i in range(cov.num_tx)]
-    if cov.num_tx > 1:
+    if cov.num_tx > 1 and not use_fast:
         view_options.append("Best-server index")
     cov_view = st.radio(
         "View", options=view_options, horizontal=True, key="rt_cov_view",
     )
 
-    if cov_view == "Best server (max)":
+    if use_fast:
+        # Fast version: single best-server map already; per-Tx not available
+        rss = fast.rss_db
+        is_index_view = False
+    elif cov_view == "Best server (max)":
         rss = cov.aggregate_db
         is_index_view = False
     elif cov_view == "Best-server index":
@@ -531,8 +597,14 @@ with tab_cov:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Cells", f"{H} × {W}")
         c2.metric("Cell size", f"{cov.cell_size_m[0]:g} m")
-        c3.metric("# Tx layers", cov.num_tx)
-        c4.metric("Shadow cells", f"{int((~finite).sum()):,} / {finite.size:,}")
+        if use_fast:
+            c3.metric("Method", "Fast 2D",
+                      help="Bounding-box buildings + LOS ray-cast (numpy 한 줄).")
+            c4.metric("Compute time", f"{fast.elapsed_ms:.1f} ms",
+                      help="Sionna RT 와 비교하면 보통 1000× 이상 빠릅니다.")
+        else:
+            c3.metric("# Tx layers", cov.num_tx)
+            c4.metric("Shadow cells", f"{int((~finite).sum()):,} / {finite.size:,}")
 
 
 # =================================================================== CIR
@@ -582,6 +654,129 @@ with tab_cir:
             c1.metric("Paths", link.num_paths)
             c2.metric("LOS delay", f"{link.cir_delays_ns[los_idx]:.2f} ns")
             c3.metric("RMS delay spread", f"{rms_delay:.2f} ns")
+
+            # ===== Flat vs frequency-selective =================================
+            st.write("")
+            with st.container(border=True):
+                st.subheader("📊 평탄(flat) vs 출렁임(frequency-selective)")
+                st.markdown(
+                    "**핵심**: CIR 자체만 보고는 채널이 평탄한지 출렁이는지 결정 안 됩니다. "
+                    "**신호 대역폭과 비교** 해서 결정돼요."
+                )
+                st.latex(
+                    r"\text{delay spread } \sigma_\tau \;\;(\text{RMS, ns}), \qquad "
+                    r"\text{coherence BW } B_c \approx \frac{1}{\sigma_\tau}"
+                )
+                st.markdown(
+                    "- 신호 BW ≪ $B_c$ → **flat** (대역 안에서 |H(f)| 거의 일정)\n"
+                    "- 신호 BW ≫ $B_c$ → **frequency-selective** (대역 안에 dip / fade 발생)\n"
+                    "- 같은 CIR 이라도 **어떤 시스템으로 보느냐에 따라** 평탄해 보이기도, 출렁이기도 합니다."
+                )
+
+                # coherence bandwidth — using the simplest rule of thumb Bc ≈ 1/στ
+                rms_delay_s = rms_delay * 1e-9
+                Bc_hz = 1.0 / rms_delay_s if rms_delay_s > 0 else np.inf
+                Bc_mhz = Bc_hz / 1e6
+
+                _BW_PRESETS = {
+                    "narrow tone (1 MHz)": 1e6,
+                    "LTE (20 MHz)": 20e6,
+                    "5G NR (100 MHz)": 100e6,
+                    "mmWave (400 MHz)": 400e6,
+                }
+                bw_label = st.select_slider(
+                    "신호 대역폭으로 채널 보기",
+                    options=list(_BW_PRESETS),
+                    value="5G NR (100 MHz)",
+                    key="rt_bw_view",
+                    help="같은 CIR 을 이 BW 의 신호가 본다고 가정했을 때 |H(f)|.",
+                )
+                bw_hz = _BW_PRESETS[bw_label]
+
+                # Compute H(f) across the chosen bandwidth, centred at 0 baseband
+                a = link.cir_amplitudes
+                tau = link.cir_delays_s
+                # subtract LOS delay so the "centre" of the impulse response is at 0
+                tau0 = tau - tau[los_idx]
+                num_f = 1024
+                f = np.linspace(-bw_hz / 2, bw_hz / 2, num_f)
+                H = np.sum(
+                    a[None, :] * np.exp(-1j * 2 * np.pi * f[:, None] * tau0[None, :]),
+                    axis=1,
+                )
+                H_db = 20 * np.log10(np.maximum(np.abs(H), 1e-12))
+                # normalize so the band-centre is 0 dB for easier reading
+                H_db = H_db - np.max(H_db)
+
+                peak_to_trough = float(H_db.max() - H_db.min())
+                verdict = (
+                    "flat (≲ 3 dB)" if peak_to_trough <= 3.0
+                    else "약한 selectivity (3-10 dB)" if peak_to_trough <= 10.0
+                    else "강한 frequency-selective (> 10 dB)"
+                )
+
+                fig = go.Figure()
+                fig.add_trace(go.Scatter(
+                    x=f / 1e6, y=H_db, mode="lines",
+                    line=dict(color="#0072B2", width=2),
+                    hovertemplate="f=%{x:.2f} MHz<br>|H|=%{y:.1f} dB<extra></extra>",
+                    showlegend=False,
+                ))
+                # 3 dB threshold for flat
+                fig.add_hrect(
+                    y0=-3, y1=0,
+                    fillcolor="rgba(0,158,115,0.15)", line_width=0,
+                    annotation_text="flat zone (±3 dB)",
+                    annotation_position="top right",
+                )
+                fig.update_layout(
+                    height=340, margin=dict(l=10, r=10, t=10, b=10),
+                    xaxis=dict(title="frequency offset (MHz)",
+                               gridcolor="rgba(128,128,128,0.15)"),
+                    yaxis=dict(title="|H(f)| (dB, peak-normalized)",
+                               gridcolor="rgba(128,128,128,0.15)"),
+                    paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                )
+                st.plotly_chart(fig, width="stretch", key="rt_hf_chart")
+
+                mA, mB, mC = st.columns(3)
+                mA.metric("Coherence BW $B_c$", f"{Bc_mhz:.1f} MHz",
+                          help="$B_c \\approx 1/\\sigma_\\tau$ — 채널이 거의 평탄한 폭의 단순 추정")
+                mB.metric("|H(f)| peak-to-trough", f"{peak_to_trough:.1f} dB",
+                          help="이 BW 안에서 가장 강한 주파수 vs 가장 약한 주파수의 차이")
+                mC.metric("판정", verdict)
+
+                # BW-vs-Bc table
+                st.markdown("**같은 채널, 다른 시스템:**")
+                rows = []
+                for lbl, b in _BW_PRESETS.items():
+                    ratio = b / Bc_hz if np.isfinite(Bc_hz) else 0.0
+                    if ratio < 0.1:
+                        v = "✅ flat"
+                    elif ratio < 1.0:
+                        v = "🟡 거의 flat"
+                    elif ratio < 3.0:
+                        v = "🟠 경계 — 약한 selectivity"
+                    else:
+                        v = "🔴 selective"
+                    rows.append(
+                        f"| {lbl} | {b/1e6:.0f} MHz | {ratio:.2f}× | {v} |"
+                    )
+                st.markdown(
+                    "| 시스템 | 대역폭 | BW / $B_c$ | 결과 |\n"
+                    "|:---|:---|:---|:---|\n" + "\n".join(rows)
+                )
+
+                st.markdown("##### 그래서 OFDM 이 하는 일")
+                st.markdown(
+                    "5G NR 100 MHz 채널을 그대로 single-carrier 로 쓰면 selective → ISI 발생. "
+                    "OFDM 은 이걸 **15/30/60/120 kHz 의 부반송파 ~수천 개** 로 쪼갬. "
+                    "각 부반송파의 폭이 $B_c$ 보다 훨씬 좁으므로 그 안에서는 H 가 *flat* → "
+                    "**부반송파별로 단일 곱셈만** 으로 등화 끝.  \n"
+                    f"→ 이 CIR 의 경우, 15 kHz 부반송파의 폭 / $B_c$ ≈ "
+                    f"{15e3 / Bc_hz:.4f} ⇒ 부반송파 한 칸 안에서 완전히 flat. "
+                    "이게 5G NR 의 numerology 가 작동하는 본질입니다."
+                )
 
 
 # ============================================================== Animation
