@@ -24,15 +24,16 @@ st.markdown("""
 
 #### 세션 2 — Sionna PHY · 사용법과 결과 보기
 1. **Link-Level** — Mapper / Channel / Demapper + LDPC R=1/2
-2. **5G NR PUSCH** — 표준 한 사이클 (AWGN · CDL-A · CDL-C)
-3. **Visualization** — Eye diagram, CIR, publication-grade matplotlib
+2. **Step by Step** — 비트 → 심볼 → LLR → 비트, 한 스텝씩
+3. **5G NR PUSCH** — 표준 한 사이클 (AWGN · CDL-A · CDL-C)
+4. **Visualization** — Eye diagram, CIR, publication-grade matplotlib
 
 #### 세션 4 — Sionna RT · 광선 추적
-4. **Ray Tracing** — Mitsuba scene, path tracing, coverage map
-5. **Blender Gallery** — 텍스처드 렌더링
+5. **Ray Tracing** — Mitsuba scene, path tracing, coverage map
+6. **Blender Gallery** — 텍스처드 렌더링
 
 #### 세션 6 — 마무리
-6. **Beyond** — 더 나아가서
+7. **Beyond** — 더 나아가서
 
 ---
 좌측 사이드바에서 페이지를 선택하세요.
