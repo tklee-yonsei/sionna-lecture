@@ -30,11 +30,12 @@ st.markdown("""
 5. **Visualization** — Eye diagram, CIR, publication-grade matplotlib
 
 #### 세션 4 — Sionna RT · 광선 추적
-6. **Ray Tracing** — Mitsuba scene, path tracing, coverage map
-7. **Blender Gallery** — 텍스처드 렌더링
+6. **Ray Tracing** — Mitsuba scene, path tracing, coverage map (+ fast 2D approx)
+7. **Reframing** — 통신 문제를 ML 문제로 — RadioUNet 류의 image-to-image
+8. **Blender Gallery** — 텍스처드 렌더링
 
 #### 세션 6 — 마무리
-8. **Beyond** — 더 나아가서
+9. **Beyond** — 더 나아가서
 
 ---
 좌측 사이드바에서 페이지를 선택하세요.

@@ -21,6 +21,7 @@ from _ui import apply_style, hero  # noqa: E402
 
 from src.rt.click import update_for_click  # noqa: E402
 from src.rt.coverage import compute_coverage  # noqa: E402
+from src.rt.fast_coverage import fast_coverage  # noqa: E402
 from src.rt.geometry import extract_scene_geometry, movable_objects  # noqa: E402
 from src.rt.scenes import AVAILABLE_SCENES, list_scene_objects, trace_paths  # noqa: E402
 from src.rt.traffic import (  # noqa: E402
@@ -475,16 +476,52 @@ with tab_paths:
 # =============================================================== Coverage
 
 with tab_cov:
+    method = st.radio(
+        "Compute method",
+        options=["Sionna RT (정확, 수~수십초)", "Fast 2D approximation (RadioUNet-style, ms)"],
+        horizontal=True, key="rt_cov_method",
+        help=(
+            "Sionna RT = path tracing (정확). Fast 2D = building bounding-box "
+            "+ LOS ray-cast 으로 만든 image-domain heuristic — RadioUNet 같은 "
+            "학습 모델이 ms 안에 출력하는 결과의 placeholder."
+        ),
+    )
+    use_fast = method.startswith("Fast")
+
     cov = _coverage(scene_name, tx_positions_t, max_depth, freq_hz, (cell_size, cell_size))
 
+    if use_fast:
+        # Build building vertex list from the cached scene mesh and run the
+        # image-domain heuristic over the *same* extent as Sionna RT for an
+        # apples-to-apples comparison.
+        buildings_meta, _ = _scene_mesh(scene_name)
+        building_vertices = [b["v"] for b in buildings_meta]
+        fast = fast_coverage(
+            building_vertices=building_vertices,
+            tx_positions=list(tx_positions_t),
+            extent=cov.extent,
+            cell_size_m=float(cell_size),
+            frequency_hz=freq_hz,
+        )
+        st.info(
+            f"⚡ Fast 2D approximation 완료 — **{fast.elapsed_ms:.1f} ms**. "
+            "RadioUNet 같은 학습 모델이 같은 입출력 자리에서 더 빠르고 *덜 거친* "
+            "근사를 낼 수 있습니다 (학습 데이터가 충분하다면). "
+            "이 placeholder 는 bounding-box 빌딩 + 직선 LOS 만 보고, 회절·반사 무시."
+        )
+
     view_options = ["Best server (max)"] + [f"Tx {i} only" for i in range(cov.num_tx)]
-    if cov.num_tx > 1:
+    if cov.num_tx > 1 and not use_fast:
         view_options.append("Best-server index")
     cov_view = st.radio(
         "View", options=view_options, horizontal=True, key="rt_cov_view",
     )
 
-    if cov_view == "Best server (max)":
+    if use_fast:
+        # Fast version: single best-server map already; per-Tx not available
+        rss = fast.rss_db
+        is_index_view = False
+    elif cov_view == "Best server (max)":
         rss = cov.aggregate_db
         is_index_view = False
     elif cov_view == "Best-server index":
@@ -560,8 +597,14 @@ with tab_cov:
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Cells", f"{H} × {W}")
         c2.metric("Cell size", f"{cov.cell_size_m[0]:g} m")
-        c3.metric("# Tx layers", cov.num_tx)
-        c4.metric("Shadow cells", f"{int((~finite).sum()):,} / {finite.size:,}")
+        if use_fast:
+            c3.metric("Method", "Fast 2D",
+                      help="Bounding-box buildings + LOS ray-cast (numpy 한 줄).")
+            c4.metric("Compute time", f"{fast.elapsed_ms:.1f} ms",
+                      help="Sionna RT 와 비교하면 보통 1000× 이상 빠릅니다.")
+        else:
+            c3.metric("# Tx layers", cov.num_tx)
+            c4.metric("Shadow cells", f"{int((~finite).sum()):,} / {finite.size:,}")
 
 
 # =================================================================== CIR
