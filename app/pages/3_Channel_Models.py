@@ -317,26 +317,179 @@ with tab_rayl:
 
     # ----- Section ⓪: when does Rayleigh apply?
     with st.container(border=True):
-        st.subheader("💡 언제 일어나나")
+        st.subheader("💡 언제 일어나나 — 다중경로의 통계적 결과")
         st.markdown(
             "Rayleigh-flat 은 **반사체가 많은 NLOS (line-of-sight 없음) 무선 환경**의 표준 모델입니다. "
             "휴대폰 신호가 우리 일상에서 받는 가장 흔한 채널 모양."
         )
+
+        st.markdown("##### 어디서 일어나나")
         st.markdown(
             "- **도시 모바일** — 빌딩 벽·창문·차량 등에서 수십 개 경로가 반사·회절·산란\n"
             "- **실내 무선** — 벽·천장·가구·사람들이 반사체\n"
             "- **터널/지하주차장** — 직접 시선 없이 다중 반사만 존재\n"
-            "- 송수신 사이 **직접 경로가 막혀 있어야** 함. 직접 경로가 살아있으면 Rician 으로 가야 정확"
+            "- 송수신 사이 **직접 경로 (LOS) 가 막혀 있어야** Rayleigh. 살아있으면 Rician 으로."
         )
+
+        st.markdown("##### 무엇이 일어나나")
         st.markdown(
-            "**왜 h 가 복소 가우시안인가** — 많은 (≳10개) 독립 경로의 복소 진폭이 합쳐지면 "
-            "*중심극한정리* 에 의해 합이 복소 가우시안에 수렴합니다. 그래서 |h| 가 Rayleigh 분포."
+            "송신기로부터 출발한 신호가 건물·산·차량 같은 장애물에 부딪혀 **여러 경로로 갈라져서** "
+            "수신기에 도달합니다. 각 경로는 진폭이 다르고 지연도 다르므로 **위상도 다르게** 도착해요. "
+            "수신기에서는 이 경로들이 모두 합쳐지면서 — 어떤 순간엔 **보강 간섭** (= 신호 강해짐), "
+            "어떤 순간엔 **상쇄 간섭** (= 신호 약해짐) — 이렇게 진폭이 **시간에 따라 빠르게 흔들립니다**. "
+            "이 흔들리는 진폭의 *포락선 (envelope)* 을 통계적으로 본 모양이 바로 **Rayleigh 분포**."
         )
+
+        st.markdown("##### 일상의 예")
         st.markdown(
-            "**'flat' 의 의미** — 모든 경로의 지연 차이가 **심볼 주기보다 훨씬 짧음**. "
-            "주파수 영역에서는 채널이 전 대역에 걸쳐 같은 복소 게인 → 'frequency-flat'. "
+            "- 도심에서 휴대폰 들고 걸을 때 **신호 막대기가 한두 칸씩 왔다갔다** 하는 현상의 주된 원인\n"
+            "- 지하철에서 영상이 잠깐씩 끊기는 *deep fade* 순간들\n"
+            "- 해양학에서 파도 높이 분포에도 같은 분포 — 같은 'random sum' 메커니즘"
+        )
+
+        st.markdown("##### 'flat' 의 의미")
+        st.markdown(
+            "모든 경로의 **지연 차이가 심볼 주기보다 훨씬 짧음**. 주파수 영역에서는 "
+            "채널이 전 대역에 걸쳐 *같은 복소 게인* → 'frequency-flat'. "
             "지연이 크면 multipath (TDL/CDL) 로 가야 하고, OFDM 컨텍스트가 필요."
         )
+
+        st.markdown("##### 공학적 함의")
+        st.markdown(
+            "Deep fade 순간이 반드시 일어나기 때문에, 같은 평균 SNR 에서도 Rayleigh 의 BER 은 "
+            "AWGN 보다 훨씬 나쁩니다. 이를 극복하려고 **다이버시티 (안테나/시간/주파수 여럿 사용)** 와 "
+            "**오류 정정 코드 (LDPC/Polar)** 를 씁니다. → 다음 페이지에서 LDPC 의 위력을 직접 볼 수 있어요."
+        )
+
+    # ----- Section ⓪.5: Ray Tracing → Rayleigh connection
+    with st.container(border=True):
+        st.subheader("🛰 Ray Tracing 과 Rayleigh 분포는 어떻게 연결되나")
+        st.markdown(
+            "직관: **Ray Tracing 은 한 위치의 *결정적* 답을 주고, Rayleigh 는 그 결과들이 모인 *통계적* 분포다.**"
+        )
+        st.markdown(
+            "- Ray tracing → 특정 송수신 위치에서 building 1, 2, … 를 거쳐오는 각 경로의 "
+            "진폭 $a_i$ 와 지연 $\\tau_i$ 를 *계산*. 한 주파수에서 합치면:"
+        )
+        st.latex(r"h \;=\; \sum_{i=1}^{N} a_i \cdot e^{j 2\pi f \tau_i}")
+        st.markdown(
+            "- 수신점을 **수 cm 옮기기만 해도** $\\tau_i$ 가 변해서 위상이 빙글 돌고 → $h$ 값이 크게 바뀜.\n"
+            "- 그래서 *위치를 격자로 sweep* 하거나 *시간이 흐름에 따라* $h$ 를 모아 보면 — "
+            "수많은 독립적 (또는 약하게 의존적) 복소 합이 나옴.\n"
+            "- 중심극한정리 → $h$ 가 **복소 가우시안** 으로 수렴 → $|h|$ 가 **Rayleigh 분포**."
+        )
+        st.markdown(
+            "**즉:**\n"
+            "- 우리가 [Ray Tracing 페이지](/Ray_Tracing) 에서 보는 한 장면의 결과 = $h$ 의 *한 realization*\n"
+            "- 이 페이지의 Rayleigh 분포 = 그 realization 들이 **수신 위치 / 시간을 가로질러** 따르는 통계"
+        )
+        st.markdown(
+            "아래 시각화는 그 메커니즘을 *축소판* 으로 보여줍니다 — N 개의 임의 위상 경로를 합산하면 "
+            "N 이 클수록 |합| 의 분포가 Rayleigh 에 수렴."
+        )
+
+        N_paths = st.slider(
+            "경로 수 N", min_value=1, max_value=50, value=12, step=1,
+            key="rayl_npaths",
+            help="N=1 일 때는 단일 경로 (결정적), N≥10 정도면 |h| 가 Rayleigh 에 수렴.",
+        )
+
+        # ----- one example realization: vector chain
+        rng = np.random.default_rng(1)
+        phases_one = rng.uniform(-np.pi, np.pi, size=N_paths)
+        paths_one = np.exp(1j * phases_one) / np.sqrt(N_paths)
+        cumsum = np.concatenate([[0 + 0j], np.cumsum(paths_one)])
+
+        col_chain, col_hist = st.columns([1.0, 1.2])
+
+        with col_chain:
+            fig = go.Figure()
+            # head-to-tail vector chain
+            fig.add_scatter(
+                x=cumsum.real, y=cumsum.imag,
+                mode="lines+markers",
+                line=dict(color=PALETTE["primary"], width=1.5),
+                marker=dict(size=4, color=PALETTE["primary"], opacity=0.6),
+                name="경로 합산", hoverinfo="skip", showlegend=False,
+            )
+            # endpoint = h
+            fig.add_scatter(
+                x=[cumsum[-1].real], y=[cumsum[-1].imag],
+                mode="markers",
+                marker=dict(size=14, color=PALETTE["accent"], symbol="star",
+                             line=dict(width=2, color="white")),
+                name="최종 h", hoverinfo="skip",
+            )
+            # origin
+            fig.add_scatter(
+                x=[0], y=[0], mode="markers",
+                marker=dict(size=8, color=PALETTE["muted"], symbol="circle-open",
+                             line=dict(width=2)),
+                name="시작점", hoverinfo="skip",
+            )
+            # unit circle for reference
+            theta = np.linspace(0, 2 * np.pi, 100)
+            fig.add_scatter(
+                x=np.cos(theta), y=np.sin(theta),
+                mode="lines",
+                line=dict(color="rgba(128,128,128,0.4)", width=1, dash="dot"),
+                hoverinfo="skip", showlegend=False,
+            )
+            lim = 1.5
+            fig.update_layout(
+                height=320, margin=dict(l=10, r=10, t=10, b=10),
+                xaxis=dict(title="Re", scaleanchor="y", range=[-lim, lim],
+                           zeroline=True, zerolinecolor="rgba(128,128,128,0.3)",
+                           gridcolor="rgba(128,128,128,0.15)"),
+                yaxis=dict(title="Im", range=[-lim, lim],
+                           zeroline=True, zerolinecolor="rgba(128,128,128,0.3)",
+                           gridcolor="rgba(128,128,128,0.15)"),
+                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                legend=dict(yanchor="top", y=0.98, xanchor="left", x=0.02,
+                            bgcolor="rgba(255,255,255,0.6)"),
+            )
+            st.plotly_chart(fig, width="stretch")
+            st.caption(
+                f"한 realization: {N_paths} 개 경로를 head-to-tail 로 더해서 별 표시가 그 합 h. "
+                "수신점이 살짝 움직이면 각 화살표 방향이 변해서 별이 다른 위치로 떨어집니다."
+            )
+
+        with col_hist:
+            # many realizations → |h| histogram, compare to Rayleigh
+            phases_many = rng.uniform(-np.pi, np.pi, size=(5000, N_paths))
+            h_many = np.sum(np.exp(1j * phases_many), axis=1) / np.sqrt(N_paths)
+            h_mag = np.abs(h_many)
+
+            r_curve = np.linspace(0, max(h_mag.max(), 3.0) * 1.05, 300)
+            rayl_curve = r_curve / (0.5) * np.exp(-r_curve ** 2 / 1.0) * 0.5
+            # using sigma=1/sqrt(2) → PDF = (r/σ²) exp(-r²/(2σ²)) = 2r exp(-r²)
+            rayl_curve = 2 * r_curve * np.exp(-r_curve ** 2)
+
+            fig = go.Figure()
+            fig.add_trace(go.Histogram(
+                x=h_mag, nbinsx=60, histnorm="probability density",
+                marker_color=PALETTE["primary"], opacity=0.7,
+                name=f"실측 (N = {N_paths})",
+            ))
+            fig.add_trace(go.Scatter(
+                x=r_curve, y=rayl_curve, mode="lines",
+                line=dict(color=PALETTE["accent"], width=2.5),
+                name="이론 Rayleigh",
+            ))
+            fig.update_layout(
+                height=320, margin=dict(l=10, r=10, t=10, b=10),
+                xaxis=dict(title="|h|", gridcolor="rgba(128,128,128,0.15)"),
+                yaxis=dict(title="density", gridcolor="rgba(128,128,128,0.15)"),
+                paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)",
+                legend=dict(yanchor="top", y=0.98, xanchor="right", x=0.98,
+                            bgcolor="rgba(255,255,255,0.6)"),
+            )
+            st.plotly_chart(fig, width="stretch")
+            st.caption(
+                "5000 개의 N-경로 합산에 대한 |h| 분포. "
+                "**N = 1** 에서는 |h| ≡ 1 (점 분포), **N = 2~3** 까지는 들쭉날쭉, "
+                "**N ≥ 10** 부터 이론 Rayleigh PDF (주황선) 와 거의 일치합니다."
+            )
 
     # ----- Section A: math
     with st.container(border=True):
