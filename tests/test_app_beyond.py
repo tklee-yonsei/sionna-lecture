@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 
-PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "7_Beyond.py"
+PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "8_Beyond.py"
 
 
 def test_beyond_page_runs_without_exception():

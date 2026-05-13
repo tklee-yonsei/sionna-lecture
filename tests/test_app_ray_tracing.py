@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 
-PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "5_Ray_Tracing.py"
+PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "6_Ray_Tracing.py"
 
 
 @pytest.mark.gpu

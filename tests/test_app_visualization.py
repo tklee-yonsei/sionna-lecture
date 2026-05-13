@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 
-PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "4_Visualization.py"
+PAGE_PATH = Path(__file__).resolve().parent.parent / "app" / "pages" / "5_Visualization.py"
 
 
 def test_visualization_page_runs_without_exception():

@@ -69,7 +69,9 @@ def apply_channel(
         h_flat = h.reshape(-1)
         y_flat = y_b.reshape(-1)
         y_eq_flat = y_flat / h_flat
-        no_eq = no / (h_flat.abs() ** 2)
+        # Sionna may produce h on a different device than the scalar `no`
+        # (CPU-created via ebnodb2no). Align so the division does not raise.
+        no_eq = no.to(h_flat.device) / (h_flat.abs() ** 2)
 
         return y_flat.reshape(1, n), y_eq_flat.reshape(1, n), no_eq.reshape(1, n)
 
