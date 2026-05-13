@@ -3,7 +3,8 @@ REMOTE_DIR  := /home/tklee/sionna-lecture
 COMPOSE     := docker compose -f docker/docker-compose.yml
 
 .PHONY: help sync build up down restart logs ps ssh smoke test port nuke \
-        download-dataset train-radiounet train-bg train-log train-status train-kill
+        download-dataset train-radiounet train-bg train-log train-status train-kill \
+        infer-test
 
 help:
 	@echo "Targets:"
@@ -27,6 +28,7 @@ help:
 	@echo "  train-log          tail the background-training log"
 	@echo "  train-status       show the training PID + GPU usage"
 	@echo "  train-kill         stop the background training"
+	@echo "  infer-test         run a quick CLI inference test → assets/radiounet_test.png"
 
 sync:
 	rsync -avz --delete \
@@ -111,3 +113,9 @@ train-status:
 		|| echo "(no training process running)"
 	@ssh $(REMOTE_HOST) "nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader" 2>/dev/null \
 		| sed 's/^/GPU: /' || true
+
+# Quick CLI inference test — runs even while training is in progress.
+# Produces a 4-panel PNG at assets/radiounet_test.png. Pass --sample-idx /
+# --num-samples via ARGS just like the training target.
+infer-test:
+	ssh -t $(REMOTE_HOST) "cd $(REMOTE_DIR) && $(COMPOSE) exec app python scripts/infer_radiounet.py $(ARGS)"
